@@ -1,0 +1,77 @@
+qid	split	category	query
+1	tune	exact	Go
+2	tune	exact	Golang
+3	tune	multi	Go 并发
+4	tune	exact	Channel
+5	tune	exact	互斥锁
+6	tune	exact	Django
+7	tune	exact	C++
+8	tune	multi	C++ 引用
+9	tune	exact	智能指针
+10	tune	exact	C#
+11	tune	multi	C# 异步
+12	tune	exact	LINQ
+13	tune	exact	AI
+14	tune	exact	向量检索
+15	tune	exact	召回率
+16	tune	exact	gRPC
+17	tune	multi	Go gRPC
+18	tune	exact	MVCC
+19	tune	exact	读视图
+20	tune	multi	MySQL 事务
+21	tune	exact	Redis
+22	tune	multi	Redis 缓存
+23	tune	exact	缓存穿透
+24	tune	exact	过期时间
+25	tune	exact	跳表
+26	tune	exact	分布式事务
+27	tune	exact	事务补偿
+28	tune	exact	消息确认
+29	tune	exact	联合索引
+30	tune	exact	二分查找
+31	tune	none	Kubernetes
+32	tune	none	量子计算
+33	tune	none	视频剪辑
+34	tune	synonym	mutual exclusion
+35	tune	paraphrase	如何让多个协程安全共享计数器
+36	tune	symptom	许多键一齐失效导致数据库压力暴涨
+37	tune	multi	Go 客户端调用远程服务
+38	tune	negative	Redis 中无效商品编号不断查库
+39	tune	none	怎样设置显卡风扇转速
+40	tune	exact	Publisher Confirm
+41	tune	symptom	一条热门数据过期后大量请求同时打进数据库
+42	tune	paraphrase	如何避免拷贝整个容器
+43	tune	synonym	cosine similarity
+44	tune	multi	MySQL 事务 死锁
+45	test	exact	C++ 移动语义
+46	test	exact	Saga
+47	test	exact	C# LINQ
+48	test	exact	context
+49	test	synonym	cache avalanche
+50	test	synonym	consumer acknowledgement
+51	test	synonym	binary search
+52	test	synonym	多版本并发控制
+53	test	synonym	deadline exceeded
+54	test	paraphrase	怎样等一群后台工作都结束再返回
+55	test	paraphrase	我只想让一个对象负责释放这块内存
+56	test	paraphrase	父任务结束后怎么告诉子任务退出
+57	test	paraphrase	怎样判断前十条找全了多少目标
+58	test	paraphrase	同一次事务为什么两次读到相同结果
+59	test	symptom	发送一个值后程序一直阻塞直到有人接收
+60	test	symptom	数据库改了但读取时又拿到旧值
+61	test	symptom	两个事务彼此等待对方释放行锁
+62	test	symptom	业务写入成功但事件没有发出去
+63	test	multi	Redis 有序集合 跳表
+64	test	multi	Go 并发 互斥锁
+65	test	multi	RabbitMQ 消费者 写入 确认
+66	test	multi	把业务数据和事件放进同一事务
+67	test	negative	生产者想确认消息到达代理
+68	test	negative	邮箱格式中缺少域名
+69	test	negative	HTTP 客户端等响应超时
+70	test	negative	C++ 独占所有权而不是移动构造
+71	test	negative	Redis 布隆过滤器误判率计算
+72	test	none	Kubernetes 节点自动扩容
+73	test	none	如何做巧克力蛋糕
+74	test	none	给直播画面添加实时字幕
+75	test	none	PostgreSQL 的 vacuum 参数设置
+76	test	none	如何对照片去噪

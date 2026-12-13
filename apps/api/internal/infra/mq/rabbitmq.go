@@ -70,6 +70,10 @@ func NewRabbitMQ(cfg infraconfig.RabbitMQConfig) (*RabbitMQ, error) {
 	return client, nil
 }
 
+func (r *RabbitMQ) ConsumerClosed() <-chan *amqp.Error {
+	return r.consumerChannel.NotifyClose(make(chan *amqp.Error, 1))
+}
+
 func (r *RabbitMQ) Close() error {
 	if r == nil {
 		return nil
@@ -98,30 +102,6 @@ func (r *RabbitMQ) PublishActionChanged(ctx context.Context, event *applicationi
 		ctx,
 		r.config.InteractionExchange,
 		r.config.ActionChangedRouting,
-		false,
-		false,
-		amqp.Publishing{
-			ContentType:  "application/json",
-			DeliveryMode: amqp.Persistent,
-			MessageId:    event.EventID,
-			Timestamp:    time.Now(),
-			Body:         content,
-		},
-	)
-}
-
-func (r *RabbitMQ) PublishVideoPublished(ctx context.Context, event *applicationvideo.PublishedEvent) error {
-	if event == nil {
-		return nil
-	}
-	content, err := json.Marshal(event)
-	if err != nil {
-		return err
-	}
-	return r.publishChannel.PublishWithContext(
-		ctx,
-		r.config.VideoExchange,
-		r.config.VideoPublishedRouting,
 		false,
 		false,
 		amqp.Publishing{

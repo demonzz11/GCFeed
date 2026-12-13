@@ -1,0 +1,66 @@
+MySQL 8.4.13 ngram_token_size=2 innodb_ft_enable_stopword=1 collation_server=utf8mb4_0900_ai_ci ngram=ACTIVE
+CREATE TABLE `video` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `author_id` bigint NOT NULL,
+  `title` varchar(128) NOT NULL,
+  `description` varchar(512) DEFAULT NULL,
+  `media_url` varchar(512) NOT NULL,
+  `cover_url` varchar(512) NOT NULL,
+  `status` tinyint NOT NULL DEFAULT '2',
+  `published_at` datetime(3) DEFAULT NULL,
+  `idempotency_key` varchar(128) DEFAULT NULL,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `search_text_v1` text GENERATED ALWAYS AS (replace(replace(replace(replace(replace(replace(replace(lower(concat_ws(_utf8mb4' ',`title`,`description`)),_utf8mb4'a',_utf8mb4'0'),_utf8mb4'i',_utf8mb4'1'),_utf8mb4'e',_utf8mb4'3'),_utf8mb4'o',_utf8mb4'4'),_utf8mb4'y',_utf8mb4'5'),_utf8mb4'+',_utf8mb4'6'),_utf8mb4'#',_utf8mb4'7')) STORED,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_author_idempotency` (`author_id`,`idempotency_key`),
+  KEY `idx_author_status` (`author_id`,`status`,`created_at`),
+  KEY `idx_status_published` (`status`,`published_at`),
+  KEY `idx_video_timeline` (`status`,`published_at` DESC,`id` DESC),
+  FULLTEXT KEY `ft_search_v1` (`search_text_v1`) /*!50100 WITH PARSER `ngram` */ 
+) ENGINE=InnoDB AUTO_INCREMENT=25 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+
+Redis
+EXPLAIN ANALYZE SELECT id AS video_id, MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AS score FROM video WHERE MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AND status = ? AND published_at IS NOT NULL AND REGEXP_LIKE(LOWER(CONCAT_WS(' ',title,description)), ?) ORDER BY score DESC, published_at DESC, id DESC LIMIT ?
+args="[+\"r3d1s\" +\"r3d1s\" 2 (^|[^a-z0-9])redis([^a-z0-9]|$) 201]"
+-> Limit: 201 row(s)  (cost=0.35 rows=1) (actual time=2.82..2.83 rows=4 loops=1)
+    -> Sort row IDs: score DESC, video.published_at DESC, video.id DESC, limit input to 201 row(s) per chunk  (cost=0.35 rows=1) (actual time=2.82..2.83 rows=4 loops=1)
+        -> Filter: ((video.`status` = 2) and (match video.search_text_v1 against ('+\"r3d1s\"' in boolean mode)) and (video.published_at is not null) and regexp_like(lower(concat_ws(' ',video.title,video.`description`)),'(^|[^a-z0-9])redis([^a-z0-9]|$)'))  (cost=0.35 rows=1) (actual time=1.72..1.76 rows=4 loops=1)
+            -> Full-text index search on video using ft_search_v1 (search_text_v1='+\"r3d1s\"')  (cost=0.35 rows=1) (actual time=0.0584..0.0753 rows=4 loops=1)
+
+
+Go
+EXPLAIN ANALYZE SELECT id AS video_id, MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AS score FROM video WHERE MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AND status = ? AND published_at IS NOT NULL AND REGEXP_LIKE(LOWER(CONCAT_WS(' ',title,description)), ?) ORDER BY score DESC, published_at DESC, id DESC LIMIT ?
+args="[+\"g4\" +\"g4\" 2 (^|[^a-z0-9])go(lang)?([^a-z0-9]|$) 201]"
+-> Limit: 201 row(s)  (cost=0.35 rows=1) (actual time=0.0499..0.052 rows=4 loops=1)
+    -> Sort row IDs: score DESC, video.published_at DESC, video.id DESC, limit input to 201 row(s) per chunk  (cost=0.35 rows=1) (actual time=0.0496..0.0516 rows=4 loops=1)
+        -> Filter: ((video.`status` = 2) and (match video.search_text_v1 against ('+\"g4\"' in boolean mode)) and (video.published_at is not null) and regexp_like(lower(concat_ws(' ',video.title,video.`description`)),'(^|[^a-z0-9])go(lang)?([^a-z0-9]|$)'))  (cost=0.35 rows=1) (actual time=0.0315..0.0425 rows=4 loops=1)
+            -> Full-text index search on video using ft_search_v1 (search_text_v1='+\"g4\"')  (cost=0.35 rows=1) (actual time=0.0063..0.0107 rows=5 loops=1)
+
+
+C++
+EXPLAIN ANALYZE SELECT id AS video_id, MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AS score FROM video WHERE MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AND status = ? AND published_at IS NOT NULL AND REGEXP_LIKE(LOWER(CONCAT_WS(' ',title,description)), ?) ORDER BY score DESC, published_at DESC, id DESC LIMIT ?
+args="[+\"c66\" +\"c66\" 2 (^|[^a-z0-9])c\\+\\+([^a-z0-9]|$) 201]"
+-> Limit: 201 row(s)  (cost=0.35 rows=1) (actual time=0.0548..0.056 rows=2 loops=1)
+    -> Sort row IDs: score DESC, video.published_at DESC, video.id DESC, limit input to 201 row(s) per chunk  (cost=0.35 rows=1) (actual time=0.0543..0.0554 rows=2 loops=1)
+        -> Filter: ((video.`status` = 2) and (match video.search_text_v1 against ('+\"c66\"' in boolean mode)) and (video.published_at is not null) and regexp_like(lower(concat_ws(' ',video.title,video.`description`)),'(^|[^a-z0-9])c\\+\\+([^a-z0-9]|$)'))  (cost=0.35 rows=1) (actual time=0.0386..0.0438 rows=2 loops=1)
+            -> Full-text index search on video using ft_search_v1 (search_text_v1='+\"c66\"')  (cost=0.35 rows=1) (actual time=0.0078..0.0105 rows=2 loops=1)
+
+
+分布式事务
+EXPLAIN ANALYZE SELECT id AS video_id, MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AS score FROM video WHERE MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AND status = ? AND published_at IS NOT NULL AND LOCATE(?, LOWER(CONCAT_WS(' ',title,description))) > 0 ORDER BY score DESC, published_at DESC, id DESC LIMIT ?
+args="[+\"分布式事务\" +\"分布式事务\" 2 分布式事务 201]"
+-> Limit: 201 row(s)  (cost=0.35 rows=1) (actual time=0.0297..0.0308 rows=2 loops=1)
+    -> Sort row IDs: score DESC, video.published_at DESC, video.id DESC, limit input to 201 row(s) per chunk  (cost=0.35 rows=1) (actual time=0.0293..0.0303 rows=2 loops=1)
+        -> Filter: ((video.`status` = 2) and (match video.search_text_v1 against ('+\"分布式事务\"' in boolean mode)) and (video.published_at is not null) and (locate('分布式事务',lower(concat_ws(' ',video.title,video.`description`))) > 0))  (cost=0.35 rows=1) (actual time=0.0143..0.0184 rows=2 loops=1)
+            -> Full-text index search on video using ft_search_v1 (search_text_v1='+\"分布式事务\"')  (cost=0.35 rows=1) (actual time=0.00987..0.0121 rows=2 loops=1)
+
+
+Redis 缓存
+EXPLAIN ANALYZE SELECT id AS video_id, MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AS score FROM video WHERE MATCH(search_text_v1) AGAINST (? IN BOOLEAN MODE) AND status = ? AND published_at IS NOT NULL AND REGEXP_LIKE(LOWER(CONCAT_WS(' ',title,description)), ?) AND LOCATE(?, LOWER(CONCAT_WS(' ',title,description))) > 0 ORDER BY score DESC, published_at DESC, id DESC LIMIT ?
+args="[+\"r3d1s\" +\"缓存\" +\"r3d1s\" +\"缓存\" 2 (^|[^a-z0-9])redis([^a-z0-9]|$) 缓存 201]"
+-> Limit: 201 row(s)  (cost=0.35 rows=1) (actual time=0.0842..0.0868 rows=3 loops=1)
+    -> Sort row IDs: score DESC, video.published_at DESC, video.id DESC, limit input to 201 row(s) per chunk  (cost=0.35 rows=1) (actual time=0.0838..0.0861 rows=3 loops=1)
+        -> Filter: ((video.`status` = 2) and (match video.search_text_v1 against ('+\"r3d1s\" +\"缓存\"' in boolean mode)) and (video.published_at is not null) and regexp_like(lower(concat_ws(' ',video.title,video.`description`)),'(^|[^a-z0-9])redis([^a-z0-9]|$)') and (locate('缓存',lower(concat_ws(' ',video.title,video.`description`))) > 0))  (cost=0.35 rows=1) (actual time=0.0525..0.0677 rows=3 loops=1)
+            -> Full-text index search on video using ft_search_v1 (search_text_v1='+\"r3d1s\" +\"缓存\"')  (cost=0.35 rows=1) (actual time=0.011..0.0161 rows=3 loops=1)
+

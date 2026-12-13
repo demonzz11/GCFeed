@@ -1,0 +1,148 @@
+--- probe/main.go
++++ probe/main.go
+@@ -58,6 +58,7 @@
+ }
+ type traceKey struct{}
+ type obs struct {
++	stages
+ 	SQL, Window, Full, Overflow, Pull, SQLus, Pullus, Pageus, Batches, Commands, RedisUs, IndexUs, RedisErrors int
+ 	Capture                                                                                                    bool
+ 	Text                                                                                                       []string
+@@ -105,11 +106,18 @@
+ func (h hook) DialHook(next redis.DialHook) redis.DialHook {
+ 	return func(c context.Context, network, addr string) (net.Conn, error) {
+ 		dials.Add(1)
++		if os.Args[3] == "dialstall" {
++			<-c.Done()
++			return nil, &net.OpError{Op: "dial", Net: network, Err: c.Err()}
++		}
++		if refused.Load() {
++			addr = "127.0.0.1:0"
++		}
+ 		w, e := next(c, network, addr)
+ 		if e != nil {
+ 			return nil, e
+ 		}
+-		return wire{w}, nil
++		return &delayed{Conn: wire{w}}, nil
+ 	}
+ }
+ func record(c context.Context, t time.Time, k int, index bool, e error) error {
+@@ -146,10 +154,7 @@
+ 
+ func server() map[string]serverMetric {
+ 	m := map[string]serverMetric{}
+-	if mode == "down" {
+-		return m
+-	}
+-	s, e := client.Info(ctx, "commandstats").Result()
++	s, e := monitor.Info(ctx, "commandstats").Result()
+ 	must(e)
+ 	for _, l := range strings.Split(s, "\n") {
+ 		if !strings.HasPrefix(l, "cmdstat_") {
+@@ -334,6 +339,8 @@
+ }
+ 
+ type result struct {
++	Sleeps, SleepUs, DialSleeps, DialSleepUs, RedisWaitUs        int64
++	RedisWait, RedisTimeout                                      uint32
+ 	Size, Clients, N, Round                                      int
+ 	Version, Mode, Name                                          string
+ 	Elapsed, CPU, MyCPU, RdCPU, WaitCount, WaitUs, Rx, Tx, Dials int64
+@@ -360,7 +367,7 @@
+ }
+ func measure(name string) {
+ 	jobs := profiles[name]
+-	if mode != "down" {
++	if mode == "normal" || mode == "slow" || mode == "stall" {
+ 		// Refresh the normal 15s statistics TTL ahead of each timed batch.
+ 		// This keeps the candidate-index comparison independent of previous batches.
+ 		for _, s := range jobs {
+@@ -414,6 +421,16 @@
+ 		}()
+ 	}
+ 	sh := server()
++	switch mode {
++	case "refused", "timeline", "pressure":
++		refused.Store(true)
++	case "slow":
++		delay.Store(int64(45 * time.Millisecond))
++	case "stall":
++		delay.Store(int64(time.Hour))
++	}
++	redis.BenchReset()
++	rp := client.PoolStats()
+ 	rx.Store(0)
+ 	tx.Store(0)
+ 	dials.Store(0)
+@@ -449,6 +466,11 @@
+ 	a.Rx = rx.Load()
+ 	a.Tx = tx.Load()
+ 	a.Dials = dials.Load()
++	a.Sleeps, a.SleepUs, a.DialSleeps, a.DialSleepUs = redis.BenchReset()
++	re := client.PoolStats()
++	a.RedisWait = re.WaitCount - rp.WaitCount
++	a.RedisTimeout = re.Timeouts - rp.Timeouts
++	a.RedisWaitUs = (re.WaitDurationNs - rp.WaitDurationNs) / 1000
+ 	a.Server = server()
+ 	for k, v := range a.Server {
+ 		v.Calls -= sh[k].Calls
+@@ -466,6 +488,13 @@
+ 		if a.Detail[i][1] == 2 {
+ 			a.Wrong++
+ 		}
++		a.Index += o.Index
++		a.PageR += o.PageR
++		a.PageW += o.PageW
++		a.CardR += o.CardR
++		a.CardW += o.CardW
++		a.StatR += o.StatR
++		a.StatW += o.StatW
+ 		a.SQL += o.SQL
+ 		a.SQLus += o.SQLus
+ 		a.Pull += o.Pull
+@@ -508,8 +537,10 @@
+ 	client = cache.NewRedisClient(cfg.RedisConfig{Addr: os.Getenv("RD"), DB: num(os.Getenv("DATA_DB"))})
+ 	defer client.Close()
+ 	client.AddHook(hook{})
++	monitor = redis.NewClient(&redis.Options{Addr: os.Getenv("RD")})
++	defer monitor.Close()
+ 	fc = cache.NewFeedCache(client)
+-	var adapter app.FeedCache = fc
++	var adapter app.FeedCache = timed{fc}
+ 	if variant == "C" {
+ 		adapter = cardStatsOnly{fc}
+ 	}
+@@ -548,10 +579,27 @@
+ 	clients = num(os.Args[4])
+ 	n = num(os.Args[5])
+ 	round = num(os.Args[6])
+-	for _, name := range strings.Split(os.Args[7], ",") {
+-		if name == "mixed" && mode != "down" && clients == 8 {
+-			n *= 4
+-		}
+-		measure(name)
++	if mode == "timeline" {
++		req := app.FeedRequest{Scene: feed.SceneTimeline, ViewerID: viewer(0), Limit: limit}
++		p, e := app.New(repo.New(db)).GetFeed(ctx, req)
++		must(e)
++		profiles["mixed"] = []sample{{Req: req, Expected: digest(p)}}
++	}
++	measure("mixed")
++	if mode == "pressure" {
++		mode = "steady"
++		measure("mixed")
++	}
++	if mode == "refused" {
++		refused.Store(false)
++		mode = "immediate"
++		n = 64
++		measure("mixed")
++		time.Sleep(1200 * time.Millisecond)
++		mode = "probe"
++		measure("mixed")
++		mode = "recovered"
++		n = 512
++		measure("mixed")
+ 	}
+ }

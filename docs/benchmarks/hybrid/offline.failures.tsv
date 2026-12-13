@@ -1,0 +1,96 @@
+qid	split	category	arm	query	diagnostic	related	top10
+1	tune	exact	B	Go	hash_miss_or_floor	1:2,2:2,3:2,12:2,26:2	1
+2	tune	exact	B	Golang	hash_miss_or_floor	1:2,2:2,3:2,12:2,26:2	3,4
+3	tune	multi	A	Go 并发	literal_miss	1:2,2:2,3:2,26:1	1,2
+3	tune	multi	B	Go 并发	hash_miss_or_floor	1:2,2:2,3:2,26:1	1,2,4
+5	tune	exact	B	互斥锁	hash_miss_or_floor	3:2,25:2	25,18
+7	tune	exact	B	C++	hash_miss_or_floor	5:2,6:2,29:2	25
+9	tune	exact	B	智能指针	extra_irrelevant	6:2	6,1
+10	tune	exact	B	C#	hash_miss_or_floor	7:2,8:2	25
+11	tune	multi	B	C# 异步	extra_irrelevant	7:2	7,31
+12	tune	exact	B	LINQ	extra_irrelevant	8:2	8,28
+13	tune	exact	A	AI	literal_miss	9:2,10:2,31:1	10,9
+13	tune	exact	B	AI	hash_miss_or_floor	9:2,10:2,31:1	9,10
+14	tune	exact	A	向量检索	literal_miss	10:2,31:2	10
+14	tune	exact	B	向量检索	hash_miss_or_floor	10:2,31:2	10,5
+15	tune	exact	B	召回率	hash_miss_or_floor	9:2	-
+17	tune	multi	B	Go gRPC	extra_irrelevant	12:2	12,6,11
+18	tune	exact	B	MVCC	extra_irrelevant	13:2	13,4
+19	tune	exact	B	读视图	hash_miss_or_floor	13:2,14:2	-
+20	tune	multi	A	MySQL 事务	literal_miss	13:2,14:2,27:2	27,14
+20	tune	multi	B	MySQL 事务	extra_irrelevant	13:2,14:2,27:2	14,27,13,6
+21	tune	exact	B	Redis	extra_irrelevant	15:2,16:2,17:2,24:2,25:2	16,24,25,17,15,30
+22	tune	multi	B	Redis 缓存	extra_irrelevant	15:2,16:2,24:2,25:2	16,15,24,25,17,11
+23	tune	exact	B	缓存穿透	extra_irrelevant	15:2	15,31,16,28
+25	tune	exact	B	跳表	extra_irrelevant	17:2	17,31
+26	tune	exact	B	分布式事务	ordering	18:2,19:2	18,7,19
+27	tune	exact	B	事务补偿	hash_miss_or_floor	19:2	-
+28	tune	exact	A	消息确认	literal_miss	20:2,28:2	20
+28	tune	exact	B	消息确认	hash_miss_or_floor	20:2,28:2	20
+29	tune	exact	B	联合索引	extra_irrelevant	21:2	21,30,31,15
+30	tune	exact	B	二分查找	extra_irrelevant	22:2	22,29
+31	tune	none	B	Kubernetes	false_positive		28,8
+32	tune	none	B	量子计算	false_positive		22
+34	tune	synonym	A	mutual exclusion	literal_miss	3:2,25:1	-
+34	tune	synonym	B	mutual exclusion	hash_miss_or_floor	3:2,25:1	26
+35	tune	paraphrase	A	如何让多个协程安全共享计数器	literal_miss	1:1,3:2	-
+35	tune	paraphrase	B	如何让多个协程安全共享计数器	hash_miss_or_floor	1:1,3:2	3
+36	tune	symptom	A	许多键一齐失效导致数据库压力暴涨	literal_miss	16:2,25:1	-
+36	tune	symptom	B	许多键一齐失效导致数据库压力暴涨	hash_miss_or_floor	16:2,25:1	30
+37	tune	multi	A	Go 客户端调用远程服务	literal_miss	11:1,12:2	-
+37	tune	multi	B	Go 客户端调用远程服务	hash_miss_or_floor	11:1,12:2	12,2
+38	tune	negative	A	Redis 中无效商品编号不断查库	literal_miss	15:2	-
+38	tune	negative	B	Redis 中无效商品编号不断查库	hash_miss_or_floor	15:2	16,25,24,26
+40	tune	exact	B	Publisher Confirm	extra_irrelevant	28:2	28,8,23,7
+41	tune	symptom	A	一条热门数据过期后大量请求同时打进数据库	literal_miss	16:1,25:2	-
+41	tune	symptom	B	一条热门数据过期后大量请求同时打进数据库	hash_miss_or_floor	16:1,25:2	24
+42	tune	paraphrase	A	如何避免拷贝整个容器	literal_miss	5:2,29:1	-
+42	tune	paraphrase	B	如何避免拷贝整个容器	hash_miss_or_floor	5:2,29:1	-
+43	tune	synonym	A	cosine similarity	literal_miss	10:2	-
+43	tune	synonym	B	cosine similarity	hash_miss_or_floor	10:2	1
+44	tune	multi	B	MySQL 事务 死锁	extra_irrelevant	27:2	27,14
+48	test	exact	B	context	extra_irrelevant	26:2	26,28
+49	test	synonym	A	cache avalanche	literal_miss	16:2	-
+49	test	synonym	B	cache avalanche	hash_miss_or_floor	16:2	13,15,23
+50	test	synonym	A	consumer acknowledgement	literal_miss	20:2	-
+50	test	synonym	B	consumer acknowledgement	hash_miss_or_floor	20:2	21
+51	test	synonym	A	binary search	literal_miss	22:2	-
+51	test	synonym	B	binary search	hash_miss_or_floor	22:2	19
+52	test	synonym	A	多版本并发控制	literal_miss	13:2,14:1	-
+52	test	synonym	B	多版本并发控制	hash_miss_or_floor	13:2,14:1	4
+53	test	synonym	A	deadline exceeded	literal_miss	11:2,30:1	-
+53	test	synonym	B	deadline exceeded	hash_miss_or_floor	11:2,30:1	23
+54	test	paraphrase	A	怎样等一群后台工作都结束再返回	literal_miss	1:2	-
+54	test	paraphrase	B	怎样等一群后台工作都结束再返回	hash_miss_or_floor	1:2	26,13
+55	test	paraphrase	A	我只想让一个对象负责释放这块内存	literal_miss	6:2	-
+55	test	paraphrase	B	我只想让一个对象负责释放这块内存	hash_miss_or_floor	6:2	-
+56	test	paraphrase	A	父任务结束后怎么告诉子任务退出	literal_miss	26:2	-
+56	test	paraphrase	B	父任务结束后怎么告诉子任务退出	hash_miss_or_floor	26:2	-
+57	test	paraphrase	A	怎样判断前十条找全了多少目标	literal_miss	9:2	-
+57	test	paraphrase	B	怎样判断前十条找全了多少目标	hash_miss_or_floor	9:2	16
+58	test	paraphrase	A	同一次事务为什么两次读到相同结果	literal_miss	13:1,14:2	-
+58	test	paraphrase	B	同一次事务为什么两次读到相同结果	hash_miss_or_floor	13:1,14:2	-
+59	test	symptom	A	发送一个值后程序一直阻塞直到有人接收	literal_miss	2:2	-
+59	test	symptom	B	发送一个值后程序一直阻塞直到有人接收	hash_miss_or_floor	2:2	31
+60	test	symptom	A	数据库改了但读取时又拿到旧值	literal_miss	24:2	-
+60	test	symptom	B	数据库改了但读取时又拿到旧值	hash_miss_or_floor	24:2	13
+61	test	symptom	A	两个事务彼此等待对方释放行锁	literal_miss	27:2	-
+62	test	symptom	A	业务写入成功但事件没有发出去	literal_miss	18:2,28:1	-
+62	test	symptom	B	业务写入成功但事件没有发出去	hash_miss_or_floor	18:2,28:1	20
+63	test	multi	B	Redis 有序集合 跳表	extra_irrelevant	17:2	17,25,24
+64	test	multi	A	Go 并发 互斥锁	literal_miss	1:1,2:1,3:2	-
+64	test	multi	B	Go 并发 互斥锁	hash_miss_or_floor	1:1,2:1,3:2	1,25,2
+65	test	multi	B	RabbitMQ 消费者 写入 确认	extra_irrelevant	20:2	20,28
+66	test	multi	A	把业务数据和事件放进同一事务	literal_miss	18:2	-
+66	test	multi	B	把业务数据和事件放进同一事务	ordering	18:2	19,14,18
+67	test	negative	A	生产者想确认消息到达代理	literal_miss	28:2	-
+67	test	negative	B	生产者想确认消息到达代理	hash_miss_or_floor	28:2	20
+68	test	negative	A	邮箱格式中缺少域名	literal_miss	32:2	-
+69	test	negative	A	HTTP 客户端等响应超时	literal_miss	30:2	-
+69	test	negative	B	HTTP 客户端等响应超时	extra_irrelevant	30:2	30,11,6
+70	test	negative	A	C++ 独占所有权而不是移动构造	literal_miss	6:2	-
+71	test	negative	B	Redis 布隆过滤器误判率计算	false_positive		15,16,25,24
+72	test	none	B	Kubernetes 节点自动扩容	false_positive		8
+73	test	none	B	如何做巧克力蛋糕	false_positive		4
+75	test	none	A	PostgreSQL 的 vacuum 参数设置	unsupported_input		-
+75	test	none	B	PostgreSQL 的 vacuum 参数设置	false_positive		13

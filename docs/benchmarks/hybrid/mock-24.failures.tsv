@@ -1,0 +1,13 @@
+qid	split	category	arm	query	diagnostic	related	top10
+1	tune	exact	B	Go	hash_miss_or_floor	1:2,2:2,3:2,12:2	1
+22	tune	multi	B	Redis 缓存	extra_irrelevant	15:2,16:2,24:2	16,15,24,17,11
+34	tune	synonym	A	mutual exclusion	literal_miss	3:2	-
+34	tune	synonym	B	mutual exclusion	hash_miss_or_floor	3:2	-
+35	tune	paraphrase	A	如何让多个协程安全共享计数器	literal_miss	1:1,3:2	-
+35	tune	paraphrase	B	如何让多个协程安全共享计数器	hash_miss_or_floor	1:1,3:2	3
+36	tune	symptom	A	许多键一齐失效导致数据库压力暴涨	literal_miss	16:2	-
+36	tune	symptom	B	许多键一齐失效导致数据库压力暴涨	hash_miss_or_floor	16:2	-
+37	tune	multi	A	Go 客户端调用远程服务	literal_miss	11:1,12:2	-
+37	tune	multi	B	Go 客户端调用远程服务	hash_miss_or_floor	11:1,12:2	12,2
+38	tune	negative	A	Redis 中无效商品编号不断查库	literal_miss	15:2	-
+38	tune	negative	B	Redis 中无效商品编号不断查库	hash_miss_or_floor	15:2	16,24

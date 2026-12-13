@@ -1,0 +1,73 @@
+import puppeteer from "puppeteer-core";
+import assert from "node:assert/strict";
+
+const browser = await puppeteer.launch({ browser: "firefox", executablePath: process.env.FIREFOX_PATH, headless: true });
+try {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", err => errors.push(err.message));
+  page.setDefaultTimeout(10000);
+  const root = process.argv[2];
+  const input = ".search-box input";
+  async function search(q) {
+    await page.click(input);
+    await page.keyboard.down("Control");
+    await page.keyboard.press("a");
+    await page.keyboard.up("Control");
+    await page.keyboard.type(q);
+    await page.keyboard.press("Enter");
+  }
+  const cards = n => page.waitForFunction(count => document.querySelectorAll(".work-item").length === count, {}, n);
+  await page.goto(root + "/search?q=C%2B%2B", { waitUntil: "domcontentloaded" });
+  await cards(2);
+  await page.click(".search-modes button:last-child");
+  await page.waitForFunction(() => document.body.innerText.includes("已切换到关键词检索"));
+  assert.equal(new URL(page.url()).searchParams.get("mode"), "hybrid");
+  await cards(2);
+  await page.click(".search-modes button:nth-child(2)");
+  await page.waitForFunction(() => document.body.innerText.includes("已切换到关键词检索"));
+  assert.equal(new URL(page.url()).searchParams.get("mode"), "semantic");
+  await cards(2);
+  await page.click(".search-modes button:first-child");
+  await cards(2);
+  const slow = page.waitForRequest(r => r.url().includes("/api/search/videos?q=Redis"));
+  await search("Redis");
+  await slow;
+  await search("MVCC");
+  await cards(1);
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  await cards(1);
+  assert.match(await page.$eval(".work-item", el => el.textContent), /MVCC/);
+  await page.click(".work-item");
+  await page.waitForSelector("video");
+  assert.equal(new URL(page.url()).pathname, "/videos/13");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("video");
+  await page.$eval("video", v => { v.muted = true; return v.play(); });
+  await page.waitForFunction(() => document.querySelector("video")?.currentTime > 0.7);
+  const media = await page.$eval("video", v => [new URL(v.currentSrc).pathname, v.videoWidth, v.duration]);
+  assert.deepEqual(media, ["/uploads/13.webm", 960, 5]);
+  console.log("decoded", media);
+  await page.goBack();
+  await cards(1);
+  assert.equal(await page.$eval(input, el => el.value), "MVCC");
+  await page.goForward();
+  await page.waitForSelector("video");
+  await page.waitForFunction(() => document.querySelector(".work-viewer button")?.textContent === "微课实验室");
+  await page.setViewport({width: 390, height: 844});
+  assert.ok(await page.$eval(".search-box input", el => el.getBoundingClientRect().width > 80));
+  await search("分页");
+  await cards(12);
+  await page.click(".search-status button");
+  await cards(13);
+  await search("Kubernetes");
+  await page.waitForFunction(() => document.body.innerText.includes("没有找到相关视频"));
+  await search("x");
+  await page.waitForSelector(".search-status button");
+  await page.goto(root + "/videos/9999", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => document.body.innerText.includes("视频不存在或已下线"));
+  assert.deepEqual(errors, []);
+  console.log("PASS URL, Enter, rapid switch, playback, history, author, narrow viewport, load more, empty, invalid, 404");
+} finally {
+  await browser.close();
+}

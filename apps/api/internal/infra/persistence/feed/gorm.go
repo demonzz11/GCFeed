@@ -102,14 +102,21 @@ func (r *Repository) ListHotPage(ctx context.Context, cursor *domainfeed.HotCurs
 	return feedPageItemsFromModels(models), nil
 }
 
-// ListFollowingPage 按关注关系读取关注流，作为 Redis 关注索引冷启动和缺失时的真相源兜底。
-func (r *Repository) ListFollowingPage(ctx context.Context, viewerID int64, cursor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, error) {
+// ListFollowingPage 在同一条 SQL 中确认关注关系、可见性和区间内的全部候选。
+func (r *Repository) ListFollowingPage(ctx context.Context, viewerID int64, cursor, floor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, error) {
 	var models []domainfeed.FeedPageItem
 	query := r.db.WithContext(ctx).
 		Table("video AS v").
 		Select("v.id AS video_id, v.author_id, v.published_at").
 		Joins("JOIN user_follow AS f ON f.target_user_id = v.author_id").
 		Where("f.user_id = ? AND f.status = ? AND v.status = ? AND v.published_at IS NOT NULL", viewerID, domainrelation.FollowStatusActive, domainvideo.StatusPublished)
+
+	if floor != nil {
+		query = query.Where(
+			"(v.published_at > ? OR (v.published_at = ? AND v.id >= ?))",
+			floor.PublishedAt, floor.PublishedAt, floor.VideoID,
+		)
+	}
 
 	if cursor != nil {
 		query = query.Where(
@@ -132,7 +139,7 @@ func (r *Repository) ListFollowingPage(ctx context.Context, viewerID int64, curs
 	return feedPageItemsFromModels(models), nil
 }
 
-func (r *Repository) ListFollowingPullAuthorIDs(ctx context.Context, viewerID int64) ([]int64, error) {
+func (r *Repository) ListFollowingPullAuthorIDs(ctx context.Context, viewerID int64, limit int) ([]int64, error) {
 	var authorIDs []int64
 	err := r.db.WithContext(ctx).
 		Table("user_follow AS f").
@@ -140,6 +147,7 @@ func (r *Repository) ListFollowingPullAuthorIDs(ctx context.Context, viewerID in
 		Joins("JOIN user_relation_stat AS rs ON rs.user_id = f.target_user_id").
 		Where("f.user_id = ? AND f.status = ? AND rs.follower_count >= ?", viewerID, domainrelation.FollowStatusActive, domainfeed.BigCreatorFollowerThreshold).
 		Order("f.target_user_id ASC").
+		Limit(limit).
 		Scan(&authorIDs).
 		Error
 	return authorIDs, err

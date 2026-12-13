@@ -4,7 +4,7 @@ import "context"
 
 // Repository 定义视频领域需要的持久化能力。
 type Repository interface {
-	// Save 保存视频和初始统计数据。
+	// Save 原子保存视频、初始统计和两个发布事件投递目标。
 	Save(ctx context.Context, video *Video) error
 	// FindByID 查询已发布视频，用于公开详情。
 	FindByID(ctx context.Context, id int64) (*Video, error)

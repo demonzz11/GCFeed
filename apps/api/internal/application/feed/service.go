@@ -72,8 +72,16 @@ type FeedCache interface {
 	ListHotWindowPage(ctx context.Context, windowEnd time.Time, offset int, limit int) ([]*domainfeed.FeedPageItem, error)
 }
 
+// FollowingIndexPage describes Redis coverage, never publication or access rights.
+type FollowingIndexPage struct {
+	Items          []*domainfeed.FeedPageItem
+	MissingSources int
+	Trimmed        bool
+	Invalid        bool
+}
+
 type FollowingIndexCache interface {
-	ListFollowingIndexPage(ctx context.Context, viewerID int64, authorIDs []int64, cursor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, bool, error)
+	ListFollowingIndexPage(ctx context.Context, viewerID int64, authorIDs []int64, cursor *domainfeed.TimelineCursor, limit int) (FollowingIndexPage, error)
 }
 
 // Strategy 定义单个 Feed 场景的读取策略。
@@ -86,7 +94,7 @@ type Strategy interface {
 type TimelineStrategy struct {
 	scene        domainfeed.Scene
 	repo         domainfeed.Repository
-	cache        FeedCache
+	cache        *cacheGuard
 	firstPageTTL time.Duration
 	pageTTL      time.Duration
 	group        singleflight.Group
@@ -95,20 +103,20 @@ type TimelineStrategy struct {
 // HotStrategy 使用互动热度读取热榜 Feed。
 type HotStrategy struct {
 	repo  domainfeed.Repository
-	cache FeedCache
+	cache *cacheGuard
 }
 
 // FollowingStrategy 使用推拉混合模式读取关注流。
 type FollowingStrategy struct {
 	repo           domainfeed.Repository
-	cache          FeedCache
+	cache          *cacheGuard
 	followingIndex FollowingIndexCache
 }
 
 // RecommendStrategy 使用推荐服务读取排序后的候选，再复用 Feed 卡片组装。
 type RecommendStrategy struct {
 	repo        domainfeed.Repository
-	cache       FeedCache
+	cache       *cacheGuard
 	recommender Recommender
 }
 
@@ -139,19 +147,21 @@ func WithStrategy(strategy Strategy) Option {
 // WithFeedCache 为 Feed 页、卡片和计数启用读缓存。
 func WithFeedCache(cache FeedCache) Option {
 	return func(s *Service) {
+		var guard *cacheGuard
+		if cache != nil {
+			guard = &cacheGuard{FeedCache: cache, fallback: make(chan struct{}, fallbackConcurrency)}
+		}
 		for _, strategy := range s.strategies {
 			switch typed := strategy.(type) {
 			case *TimelineStrategy:
-				typed.cache = cache
+				typed.cache = guard
 			case *HotStrategy:
-				typed.cache = cache
+				typed.cache = guard
 			case *FollowingStrategy:
-				typed.cache = cache
-				if index, ok := cache.(FollowingIndexCache); ok {
-					typed.followingIndex = index
-				}
+				typed.cache = guard
+				typed.followingIndex, _ = cache.(FollowingIndexCache)
 			case *RecommendStrategy:
-				typed.cache = cache
+				typed.cache = guard
 			}
 		}
 	}
@@ -204,7 +214,14 @@ func (s *Service) GetFeed(ctx context.Context, req FeedRequest) (*FeedResult, er
 		inframetrics.ObserveFeed(string(req.Scene), time.Since(start), 0, domainfeed.ErrUnsupportedScene)
 		return nil, domainfeed.ErrUnsupportedScene
 	}
-	result, err := strategy.List(ctx, req)
+	var result *FeedResult
+	err := ctx.Err()
+	if err == nil {
+		result, err = strategy.List(ctx, req)
+		if ctx.Err() != nil {
+			result, err = nil, ctx.Err()
+		}
+	}
 	itemCount := 0
 	if result != nil {
 		itemCount = len(result.Items)
@@ -245,14 +262,16 @@ func (s *TimelineStrategy) List(ctx context.Context, req FeedRequest) (*FeedResu
 	}
 	limit := normalizeLimit(req.Limit)
 
-	page, err := loadFeedPage(ctx, s.cache, s.scene, req.Cursor, limit, s.firstPageTTL, s.pageTTL, &s.group, func() (*FeedPage, error) {
+	cache := s.cache.begin()
+	defer cache.finish()
+	page, err := loadFeedPage(ctx, cache, s.scene, req.Cursor, limit, s.firstPageTTL, s.pageTTL, &s.group, func() (*FeedPage, error) {
 		return s.listPageFromRepo(ctx, parsedCursor, limit)
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	items, err := assembleFeedItems(ctx, s.repo, s.cache, page.Items, req.ViewerID)
+	items, err := assembleFeedItems(ctx, s.repo, cache, page.Items, req.ViewerID)
 	if err != nil {
 		return nil, ErrLoadFeedFailed
 	}
@@ -266,6 +285,7 @@ func (s *TimelineStrategy) List(ctx context.Context, req FeedRequest) (*FeedResu
 }
 
 func (s *TimelineStrategy) listPageFromRepo(ctx context.Context, parsedCursor *domainfeed.TimelineCursor, limit int) (*FeedPage, error) {
+	defer observeStage("timeline_sql", time.Now())
 	items, err := s.repo.ListTimelinePage(ctx, parsedCursor, limit+1)
 	if err != nil {
 		return nil, ErrLoadFeedFailed
@@ -324,7 +344,9 @@ func (s *HotStrategy) List(ctx context.Context, req FeedRequest) (*FeedResult, e
 	if err != nil {
 		return nil, err
 	}
-	items, err := assembleFeedItems(ctx, s.repo, s.cache, page.Items, req.ViewerID)
+	cache := s.cache.begin()
+	defer cache.finish()
+	items, err := assembleFeedItems(ctx, s.repo, cache, page.Items, req.ViewerID)
 	if err != nil {
 		return nil, ErrLoadFeedFailed
 	}
@@ -421,11 +443,13 @@ func (s *FollowingStrategy) List(ctx context.Context, req FeedRequest) (*FeedRes
 	}
 	limit := normalizeLimit(req.Limit)
 
-	page, err := s.listPageFromRepo(ctx, req.ViewerID, parsedCursor, limit)
+	cache := s.cache.begin()
+	defer cache.finish()
+	page, err := s.listPageFromRepo(ctx, cache, req.ViewerID, parsedCursor, limit)
 	if err != nil {
 		return nil, err
 	}
-	items, err := assembleFeedItems(ctx, s.repo, s.cache, page.Items, req.ViewerID)
+	items, err := assembleFeedItems(ctx, s.repo, cache, page.Items, req.ViewerID)
 	if err != nil {
 		return nil, ErrLoadFeedFailed
 	}
@@ -438,8 +462,8 @@ func (s *FollowingStrategy) List(ctx context.Context, req FeedRequest) (*FeedRes
 	}, nil
 }
 
-func (s *FollowingStrategy) listPageFromRepo(ctx context.Context, viewerID int64, parsedCursor *domainfeed.TimelineCursor, limit int) (*FeedPage, error) {
-	items, err := s.listFollowingItems(ctx, viewerID, parsedCursor, limit+1)
+func (s *FollowingStrategy) listPageFromRepo(ctx context.Context, cache *cacheRequest, viewerID int64, parsedCursor *domainfeed.TimelineCursor, limit int) (*FeedPage, error) {
+	items, err := s.listFollowingItems(ctx, cache, viewerID, parsedCursor, limit+1)
 	if err != nil {
 		return nil, ErrLoadFeedFailed
 	}
@@ -465,21 +489,75 @@ func (s *FollowingStrategy) listPageFromRepo(ctx context.Context, viewerID int64
 	}, nil
 }
 
-func (s *FollowingStrategy) listFollowingItems(ctx context.Context, viewerID int64, parsedCursor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, error) {
-	if s.followingIndex != nil {
-		authorIDs, err := s.repo.ListFollowingPullAuthorIDs(ctx, viewerID)
-		if err != nil {
+const maxFollowingOutboxes = 32
+
+func (s *FollowingStrategy) listFollowingItems(ctx context.Context, cache *cacheRequest, viewerID int64, cursor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, error) {
+	load := func(floor *domainfeed.TimelineCursor) ([]*domainfeed.FeedPageItem, error) {
+		if err := cache.beforeSQL(ctx); err != nil {
 			return nil, err
 		}
-		items, ok, err := s.followingIndex.ListFollowingIndexPage(ctx, viewerID, authorIDs, parsedCursor, limit)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return items, nil
+		defer observeStage("following_sql", time.Now())
+		return s.repo.ListFollowingPage(ctx, viewerID, cursor, floor, limit)
+	}
+	if s.followingIndex == nil || !cache.enabled() {
+		return load(nil)
+	}
+	start := time.Now()
+	authors, err := s.repo.ListFollowingPullAuthorIDs(ctx, viewerID, maxFollowingOutboxes+1)
+	observeStage("pull_authors_sql", start)
+	if err != nil || len(authors) > maxFollowingOutboxes || !cache.enabled() {
+		return load(nil)
+	}
+	start = time.Now()
+	index, err := s.followingIndex.ListFollowingIndexPage(ctx, viewerID, authors, cursor, limit)
+	cache.observe(ctx, "following_read", start, err)
+	if err != nil {
+		inframetrics.ObserveCacheRead("following", 1, 0, err)
+		return load(nil)
+	}
+
+	// Even a full index can omit a newer row. Check the entire interval, not
+	// just candidate IDs. If it contains limit eligible rows nothing older
+	// can displace them. Otherwise restart once at the same exclusive cursor.
+	var floor *domainfeed.TimelineCursor
+	if !index.Invalid && len(index.Items) == limit {
+		last := index.Items[limit-1]
+		floor = &domainfeed.TimelineCursor{PublishedAt: last.PublishedAt, VideoID: last.VideoID}
+	}
+	items, err := load(floor)
+	if err == nil && floor != nil && len(items) < limit {
+		items, err = load(nil)
+	}
+	if err == nil {
+		inframetrics.FeedCacheRequestsTotal.WithLabelValues("following", index.coverage(items)).Inc()
+	}
+	return items, err
+}
+
+// coverage compares only this cursor window. No write or hit proves global completeness.
+func (p FollowingIndexPage) coverage(rows []*domainfeed.FeedPageItem) string {
+	if len(rows) == 0 {
+		return "empty"
+	}
+	if p.Invalid {
+		return "partial"
+	}
+	if len(p.Items) < len(rows) && p.Trimmed {
+		return "trimmed"
+	}
+	if len(p.Items) == 0 && p.MissingSources > 0 {
+		return "missing"
+	}
+	if p.MissingSources > 0 || len(p.Items) != len(rows) {
+		return "partial"
+	}
+	for i, row := range rows {
+		item := p.Items[i]
+		if item.VideoID != row.VideoID || item.AuthorID != row.AuthorID || !item.PublishedAt.Equal(row.PublishedAt) {
+			return "partial"
 		}
 	}
-	return s.repo.ListFollowingPage(ctx, viewerID, parsedCursor, limit)
+	return "hit"
 }
 
 // NewRecommendStrategy 创建推荐 Feed 策略。
@@ -524,7 +602,9 @@ func (s *RecommendStrategy) List(ctx context.Context, req FeedRequest) (*FeedRes
 			HotScore:    candidate.HotScore,
 		})
 	}
-	items, err := assembleFeedItems(ctx, s.repo, s.cache, pageItems, req.ViewerID)
+	cache := s.cache.begin()
+	defer cache.finish()
+	items, err := assembleFeedItems(ctx, s.repo, cache, pageItems, req.ViewerID)
 	if err != nil {
 		return nil, ErrLoadFeedFailed
 	}
@@ -559,25 +639,41 @@ func clientContextValue(context map[string]string, key string) string {
 	return context[key]
 }
 
-func loadFeedPage(ctx context.Context, cache FeedCache, scene domainfeed.Scene, cursor string, limit int, firstPageTTL time.Duration, pageTTL time.Duration, group *singleflight.Group, load func() (*FeedPage, error)) (*FeedPage, error) {
+func loadFeedPage(ctx context.Context, cache *cacheRequest, scene domainfeed.Scene, cursor string, limit int, firstPageTTL time.Duration, pageTTL time.Duration, group *singleflight.Group, load func() (*FeedPage, error)) (*FeedPage, error) {
 	if cache == nil || group == nil {
 		return load()
 	}
 
 	cacheKey := feedPageCacheKey(scene, cursor, limit)
-	if page, ok, err := cache.GetPage(ctx, cacheKey); err == nil && ok {
+	cachedPage := func() (*FeedPage, bool) {
+		if !cache.enabled() {
+			return nil, false
+		}
+		start := time.Now()
+		page, ok, err := cache.GetPage(ctx, cacheKey)
+		cache.observe(ctx, "page_read", start, err)
+		return page, err == nil && ok
+	}
+	if page, ok := cachedPage(); ok {
 		return page, nil
 	}
 
 	value, err, _ := group.Do(cacheKey, func() (any, error) {
-		if page, ok, err := cache.GetPage(ctx, cacheKey); err == nil && ok {
+		if page, ok := cachedPage(); ok {
 			return page, nil
+		}
+		if err := cache.beforeSQL(ctx); err != nil {
+			return nil, ErrLoadFeedFailed
 		}
 		page, err := load()
 		if err != nil {
 			return nil, err
 		}
-		_ = cache.SetPage(ctx, cacheKey, page, feedPageCacheTTL(cursor, cacheKey, firstPageTTL, pageTTL))
+		if cache.enabled() {
+			start := time.Now()
+			err = cache.SetPage(ctx, cacheKey, page, feedPageCacheTTL(cursor, cacheKey, firstPageTTL, pageTTL))
+			cache.observe(ctx, "page_write", start, err)
+		}
 		return page, nil
 	})
 	if err != nil {
@@ -590,7 +686,8 @@ func loadFeedPage(ctx context.Context, cache FeedCache, scene domainfeed.Scene, 
 	return page, nil
 }
 
-func assembleFeedItems(ctx context.Context, repo domainfeed.Repository, cache FeedCache, pageItems []*domainfeed.FeedPageItem, viewerID int64) ([]*domainfeed.FeedItem, error) {
+func assembleFeedItems(ctx context.Context, repo domainfeed.Repository, cache *cacheRequest, pageItems []*domainfeed.FeedPageItem, viewerID int64) ([]*domainfeed.FeedItem, error) {
+	defer observeStage("assembly", time.Now())
 	videoIDs := feedPageVideoIDs(pageItems)
 	if len(videoIDs) == 0 {
 		return []*domainfeed.FeedItem{}, nil
@@ -598,36 +695,57 @@ func assembleFeedItems(ctx context.Context, repo domainfeed.Repository, cache Fe
 
 	cards := map[int64]*domainfeed.FeedCard{}
 	stats := map[int64]*domainfeed.FeedStat{}
-	if cache != nil {
-		if cachedCards, err := cache.GetCards(ctx, videoIDs); err == nil {
-			cards = cachedCards
+	if cache.enabled() {
+		start := time.Now()
+		cached, err := cache.GetCards(ctx, videoIDs)
+		cache.observe(ctx, "card_read", start, err)
+		if err == nil {
+			cards = cached
 		}
-		if cachedStats, err := cache.GetStats(ctx, videoIDs); err == nil {
-			stats = cachedStats
+	}
+	if cache.enabled() {
+		// A cold statistics batch can issue several commands per video.
+		start := time.Now()
+		statCtx, cancel := context.WithTimeout(ctx, 80*time.Millisecond)
+		cached, err := cache.GetStats(statCtx, videoIDs)
+		cache.observe(statCtx, "stat_read", start, err)
+		cancel()
+		if err == nil {
+			stats = cached
 		}
 	}
 
 	missingCardIDs := missingCardIDs(videoIDs, cards)
 	if len(missingCardIDs) > 0 {
+		if err := cache.beforeSQL(ctx); err != nil {
+			return nil, err
+		}
 		loadedCards, err := repo.BatchGetFeedCards(ctx, missingCardIDs)
 		if err != nil {
 			return nil, err
 		}
 		mergeCards(cards, loadedCards)
-		if cache != nil {
-			_ = cache.SetCards(ctx, loadedCards, feedCardCacheTTL)
+		if cache.enabled() {
+			start := time.Now()
+			err = cache.SetCards(ctx, loadedCards, feedCardCacheTTL)
+			cache.observe(ctx, "card_write", start, err)
 		}
 	}
 
 	missingStatIDs := missingStatIDs(videoIDs, stats)
 	if len(missingStatIDs) > 0 {
+		if err := cache.beforeSQL(ctx); err != nil {
+			return nil, err
+		}
 		loadedStats, err := repo.BatchGetFeedStats(ctx, missingStatIDs)
 		if err != nil {
 			return nil, err
 		}
 		mergeStats(stats, loadedStats)
-		if cache != nil {
-			_ = cache.SetStats(ctx, loadedStats, feedStatCacheTTL)
+		if cache.enabled() {
+			start := time.Now()
+			err = cache.SetStats(ctx, loadedStats, feedStatCacheTTL)
+			cache.observe(ctx, "stat_write", start, err)
 		}
 	}
 

@@ -2,46 +2,32 @@ package applicationvideo
 
 import (
 	domainvideo "GCFeed/internal/domain/video"
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
-	"strings"
-	"time"
+	"context"
+	"errors"
 )
 
-type PublishedEvent struct {
-	EventID     string    `json:"event_id"`
-	VideoID     int64     `json:"video_id"`
-	AuthorID    int64     `json:"author_id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	MediaURL    string    `json:"media_url"`
-	CoverURL    string    `json:"cover_url"`
-	PublishedAt time.Time `json:"published_at"`
-	OccurredAt  time.Time `json:"occurred_at"`
-}
+type PublishedEvent = domainvideo.PublishedEvent
 
-func NewPublishedEvent(video *domainvideo.Video) *PublishedEvent {
-	if video == nil || video.PublishedAt == nil {
-		return nil
+// PublishedOnly checks authoritative status before replaying a delayed event.
+// A transient lookup error must reach the consumer, not turn into an ACK.
+func PublishedOnly(repo domainvideo.Repository, handle func(context.Context, *PublishedEvent) error) func(context.Context, *PublishedEvent) error {
+	return func(ctx context.Context, e *PublishedEvent) error {
+		if e == nil || e.VideoID <= 0 {
+			return nil
+		}
+		v, err := repo.FindByID(ctx, e.VideoID)
+		if errors.Is(err, domainvideo.ErrVideoNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if v.AuthorID != e.AuthorID || v.PublishedAt == nil {
+			return nil
+		}
+		// Legacy events can have finer precision than the stored DATETIME.
+		event := *e
+		event.PublishedAt = v.PublishedAt.UTC()
+		return handle(ctx, &event)
 	}
-	return &PublishedEvent{
-		EventID:     newEventID(),
-		VideoID:     video.ID,
-		AuthorID:    video.AuthorID,
-		Title:       strings.TrimSpace(video.Title),
-		Description: strings.TrimSpace(video.Description),
-		MediaURL:    strings.TrimSpace(video.MediaURL),
-		CoverURL:    strings.TrimSpace(video.CoverURL),
-		PublishedAt: video.PublishedAt.UTC(),
-		OccurredAt:  time.Now().UTC(),
-	}
-}
-
-func newEventID() string {
-	content := make([]byte, 12)
-	if _, err := rand.Read(content); err == nil {
-		return hex.EncodeToString(content)
-	}
-	return fmt.Sprintf("%d", time.Now().UnixNano())
 }

@@ -11,10 +11,13 @@
 | 内容 | 视频 | [video.md](video.md) | 已实现 |
 | 内容 | 互动 | [interaction.md](interaction.md) | 已实现 |
 | 分发 | Feed | [feed.md](feed.md) | 已实现 |
+| 分发 | 语义索引 | [semantic.md](semantic.md) | 已实现，默认关闭执行和查询 |
+| 分发 | 搜索 | [search.md](search.md) | 已实现 |
 | 分发 | 推荐 | [recommendation.md](recommendation.md) | 已实现 |
 | 治理 | 审核 | [review.md](review.md) | 规划中 |
 | 治理 | 后台运营 | [admin.md](admin.md) | 规划中 |
 | 体验 | 消息 | [message.md](message.md) | 已实现 |
+| 体验 | AI 助手 | [assistant.md](assistant.md) | 已实现，需配置 DeepSeek Key |
 | 体验 | 播放优化 | [playback.md](playback.md) | 已实现 |
 | 稳定性 | 系统治理 | [governance.md](governance.md) | 规划中 |
 | 稳定性 | 监控告警 | [monitoring.md](monitoring.md) | 规划中 |

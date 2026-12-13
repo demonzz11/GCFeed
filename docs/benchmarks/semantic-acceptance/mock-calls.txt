@@ -1,0 +1,14 @@
+type=document model=mock:text-embedding-v4:v1:512 n=8 id="mock" tokens=0 elapsed=466.03µs
+type=document model=mock:text-embedding-v4:v1:512 n=8 id="mock" tokens=0 elapsed=332.654µs
+type=document model=mock:text-embedding-v4:v1:512 n=8 id="mock" tokens=0 elapsed=290.253µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=34.402µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=64.526µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=96.695µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=58.755µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=223.879µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=51.735µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=34.029µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=29.475µs
+type=query model=mock:text-embedding-v4:v1:512 n=1 id="mock" tokens=0 elapsed=66.279µs
+    semantic_smoke_test.go:92: provider=mock attempts=12 known_tokens=0 estimated_known_micro_cny=0 unknown_or_mock=true
+--- PASS: TestHybridEvaluation (3.39s)

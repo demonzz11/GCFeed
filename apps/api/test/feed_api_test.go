@@ -54,6 +54,7 @@ type memoryFeedRepo struct {
 	inbox                    map[int64]map[int64]struct{}
 	viewerActions            map[int64]map[int64]*domainfeed.ViewerActionState
 	followingCalls           int
+	followingWindowCalls     int
 	followingPullAuthorCalls int
 }
 
@@ -290,7 +291,7 @@ func (c *memoryFeedCache) ListHotWindowPage(ctx context.Context, windowEnd time.
 	return items[offset:end], nil
 }
 
-func (c *memoryFeedCache) ListFollowingIndexPage(ctx context.Context, viewerID int64, authorIDs []int64, cursor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, bool, error) {
+func (c *memoryFeedCache) ListFollowingIndexPage(ctx context.Context, viewerID int64, authorIDs []int64, cursor *domainfeed.TimelineCursor, limit int) (applicationfeed.FollowingIndexPage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -299,14 +300,11 @@ func (c *memoryFeedCache) ListFollowingIndexPage(ctx context.Context, viewerID i
 	for _, authorID := range authorIDs {
 		items = append(items, cloneFeedPageItems(c.authorOutbox[authorID])...)
 	}
-	if len(items) == 0 {
-		return nil, false, nil
-	}
 	items = filterAndSortTimelineItems(items, cursor)
 	if limit > 0 && limit < len(items) {
 		items = items[:limit]
 	}
-	return items, true, nil
+	return applicationfeed.FollowingIndexPage{Items: items}, nil
 }
 
 func (c *memoryFeedCache) AddInboxItemsForTest(userIDs []int64, item *domainfeed.FeedPageItem) {
@@ -355,16 +353,22 @@ func (r *memoryFeedRepo) ListHotPage(ctx context.Context, cursor *domainfeed.Hot
 }
 
 // ListFollowingPage 模拟关注流 MySQL 兜底：按关注关系读取公开视频。
-func (r *memoryFeedRepo) ListFollowingPage(ctx context.Context, viewerID int64, cursor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, error) {
+func (r *memoryFeedRepo) ListFollowingPage(ctx context.Context, viewerID int64, cursor, floor *domainfeed.TimelineCursor, limit int) ([]*domainfeed.FeedPageItem, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.followingCalls++
+	if floor != nil {
+		r.followingWindowCalls++
+	}
 
 	followedAuthors := r.following[viewerID]
 	seen := map[int64]struct{}{}
 	items := make([]*domainfeed.FeedPageItem, 0, len(r.items))
 	for _, item := range r.items {
 		_, followed := followedAuthors[item.AuthorID]
+		if floor != nil && (item.PublishedAt.Before(floor.PublishedAt) || (item.PublishedAt.Equal(floor.PublishedAt) && item.VideoID < floor.VideoID)) {
+			continue
+		}
 		if !followed {
 			continue
 		}
@@ -389,7 +393,7 @@ func (r *memoryFeedRepo) ListFollowingPage(ctx context.Context, viewerID int64, 
 	return items[:limit], nil
 }
 
-func (r *memoryFeedRepo) ListFollowingPullAuthorIDs(ctx context.Context, viewerID int64) ([]int64, error) {
+func (r *memoryFeedRepo) ListFollowingPullAuthorIDs(ctx context.Context, viewerID int64, limit int) ([]int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.followingPullAuthorCalls++
@@ -404,7 +408,7 @@ func (r *memoryFeedRepo) ListFollowingPullAuthorIDs(ctx context.Context, viewerI
 	sort.Slice(authors, func(i, j int) bool {
 		return authors[i] < authors[j]
 	})
-	return authors, nil
+	return authors[:min(limit, len(authors))], nil
 }
 
 func (r *memoryFeedRepo) BatchGetFeedCards(ctx context.Context, videoIDs []int64) (map[int64]*domainfeed.FeedCard, error) {
@@ -591,18 +595,10 @@ func TestFollowingFeedUsesRedisIndex(t *testing.T) {
 	repo.FollowForTest(42, 200)
 	repo.SetFollowerCountForTest(100, domainfeed.BigCreatorFollowerThreshold)
 	cache := newMemoryFeedCache()
-	cache.AddInboxItemsForTest([]int64{42}, &domainfeed.FeedPageItem{
-		VideoID:     2,
-		PublishedAt: seedFollowingFeedItems()[1].PublishedAt,
-	})
-	cache.AddAuthorOutboxItemForTest(100, &domainfeed.FeedPageItem{
-		VideoID:     4,
-		PublishedAt: seedFollowingFeedItems()[3].PublishedAt,
-	})
-	cache.AddAuthorOutboxItemForTest(100, &domainfeed.FeedPageItem{
-		VideoID:     1,
-		PublishedAt: seedFollowingFeedItems()[0].PublishedAt,
-	})
+	seed := seedFollowingFeedItems()
+	cache.AddInboxItemsForTest([]int64{42}, feedPageItemFromFeedItem(seed[1]))
+	cache.AddAuthorOutboxItemForTest(100, feedPageItemFromFeedItem(seed[3]))
+	cache.AddAuthorOutboxItemForTest(100, feedPageItemFromFeedItem(seed[0]))
 
 	router, jwtManager := newFeedRouterWithServiceAndJWT(t, applicationfeed.New(repo, applicationfeed.WithFeedCache(cache)))
 	token := signTestToken(t, jwtManager, 42)
@@ -615,7 +611,7 @@ func TestFollowingFeedUsesRedisIndex(t *testing.T) {
 	if len(page.Items) != 2 || page.Items[0].VideoID != 4 || page.Items[1].VideoID != 2 || !page.HasMore {
 		t.Fatalf("unexpected following index page: %+v", page)
 	}
-	if repo.FollowingCalls() != 0 || repo.FollowingPullAuthorCalls() != 1 {
+	if repo.FollowingCalls() != 1 || repo.followingWindowCalls != 1 || repo.FollowingPullAuthorCalls() != 1 {
 		t.Fatalf("unexpected following repo calls: page=%d authors=%d", repo.FollowingCalls(), repo.FollowingPullAuthorCalls())
 	}
 }

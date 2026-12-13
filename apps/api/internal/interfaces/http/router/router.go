@@ -1,6 +1,11 @@
 package interfaceshttprouter
 
 import (
+	ai "GCFeed/internal/application/assistant"
+	model "GCFeed/internal/infra/deepseek"
+	conversation "GCFeed/internal/infra/persistence/assistant"
+	assistantHTTP "GCFeed/internal/interfaces/http/assistant"
+
 	applicationaccount "GCFeed/internal/application/account"
 	applicationexposure "GCFeed/internal/application/exposure"
 	applicationfeed "GCFeed/internal/application/feed"
@@ -9,8 +14,11 @@ import (
 	applicationplayback "GCFeed/internal/application/playback"
 	applicationrecommendation "GCFeed/internal/application/recommendation"
 	applicationrelation "GCFeed/internal/application/relation"
+	applicationsearch "GCFeed/internal/application/search"
+	applicationsemantic "GCFeed/internal/application/semantic"
 	applicationvideo "GCFeed/internal/application/video"
 	domainfeed "GCFeed/internal/domain/feed"
+	domainsearch "GCFeed/internal/domain/search"
 	infracache "GCFeed/internal/infra/cache"
 	infraconfig "GCFeed/internal/infra/config"
 	infrajwt "GCFeed/internal/infra/jwt"
@@ -24,7 +32,10 @@ import (
 	infraplayback "GCFeed/internal/infra/persistence/playback"
 	infrarecommendation "GCFeed/internal/infra/persistence/recommendation"
 	infrarelation "GCFeed/internal/infra/persistence/relation"
+	infrasearch "GCFeed/internal/infra/persistence/search"
+	indexstore "GCFeed/internal/infra/persistence/semantic"
 	infravideo "GCFeed/internal/infra/persistence/video"
+	provider "GCFeed/internal/infra/semantic"
 	interfaceshttpaccount "GCFeed/internal/interfaces/http/account"
 	interfaceshttpexposure "GCFeed/internal/interfaces/http/exposure"
 	interfaceshttpfeed "GCFeed/internal/interfaces/http/feed"
@@ -34,20 +45,40 @@ import (
 	interfaceshttpplayback "GCFeed/internal/interfaces/http/playback"
 	interfaceshttprecommendation "GCFeed/internal/interfaces/http/recommendation"
 	interfaceshttprelation "GCFeed/internal/interfaces/http/relation"
+	interfaceshttpsearch "GCFeed/internal/interfaces/http/search"
 	interfaceshttpupload "GCFeed/internal/interfaces/http/upload"
 	interfaceshttpvideo "GCFeed/internal/interfaces/http/video"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"log"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/redis/go-redis/v9"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
 
+// Ranking needs the original window and its rebuild budget even when the
+// optional page, card, stat and following caches are bypassed.
+type feedReadCache struct {
+	*infracache.FeedCache
+	hot *infracache.FeedCache
+}
+
+func (c feedReadCache) ListHotWindowPage(ctx context.Context, end time.Time, offset, limit int) ([]*domainfeed.FeedPageItem, error) {
+	return c.hot.ListHotWindowPage(ctx, end, offset, limit)
+}
+
 // Register 负责后端依赖装配：数据库模型、仓储、Service、Handler、中间件和路由。
 func Register(g *gin.Engine, cfg *infraconfig.Config, db *sql.DB) error {
+	return RegisterContext(context.Background(), g, cfg, db)
+}
+
+func RegisterContext(ctx context.Context, g *gin.Engine, cfg *infraconfig.Config, db *sql.DB) error {
 	// database/sql 连接池交给 GORM 复用，避免维护两套数据库连接。
 	gormDB, err := gorm.Open(gormmysql.New(gormmysql.Config{
 		Conn: db,
@@ -77,15 +108,17 @@ func Register(g *gin.Engine, cfg *infraconfig.Config, db *sql.DB) error {
 	recommendationService := applicationrecommendation.New(recommendationRepo)
 	recommendationHandler := interfaceshttprecommendation.New(recommendationService)
 	feedOptions := []applicationfeed.Option{applicationfeed.WithRecommender(recommendationService)}
-	videoOptions := []applicationvideo.Option{}
 	interactionOptions := []applicationinteraction.Option{}
 	exposureOptions := []applicationexposure.Option{}
+	var searchSnapshots domainsearch.Snapshots
 	var feedCache *infracache.FeedCache
 	var rabbitMQ *inframq.RabbitMQ
 	if cfg.Redis.Addr != "" {
 		redisClient := infracache.NewRedisClient(cfg.Redis)
+		searchSnapshots = infracache.NewSearchSnapshots(infracache.NewFeedRedisClient(cfg.Redis))
 		feedCache = infracache.NewFeedCache(redisClient)
-		feedOptions = append(feedOptions, applicationfeed.WithFeedCache(feedCache))
+		reads := feedReadCache{FeedCache: infracache.NewFeedCache(infracache.NewFeedRedisClient(cfg.Redis)), hot: feedCache}
+		feedOptions = append(feedOptions, applicationfeed.WithFeedCache(reads))
 		interactionOptions = append(interactionOptions, applicationinteraction.WithHotScoreRecorder(feedCache))
 		interactionOptions = append(interactionOptions, applicationinteraction.WithStatCache(feedCache))
 	}
@@ -103,7 +136,6 @@ func Register(g *gin.Engine, cfg *infraconfig.Config, db *sql.DB) error {
 		if err != nil {
 			log.Printf("rabbitmq disabled: %v", err)
 		} else {
-			videoOptions = append(videoOptions, applicationvideo.WithPublishedEventPublisher(rabbitMQ))
 			exposureOptions = append(exposureOptions, applicationexposure.WithViewEventPublisher(rabbitMQ))
 			if feedCache != nil {
 				interactionOptions = append(interactionOptions, applicationinteraction.WithAsyncActionPipeline(feedCache, rabbitMQ))
@@ -113,7 +145,7 @@ func Register(g *gin.Engine, cfg *infraconfig.Config, db *sql.DB) error {
 	messageWriter := NewMessageWriter(messageService)
 	interactionOptions = append(interactionOptions, applicationinteraction.WithMessageWriter(messageWriter))
 	relationOptions := []applicationrelation.Option{applicationrelation.WithMessageWriter(messageWriter)}
-	videoService := applicationvideo.New(videoRepo, videoOptions...)
+	videoService := applicationvideo.New(videoRepo)
 	videoHandler := interfaceshttpvideo.New(videoService)
 	interactionService := applicationinteraction.New(interactionRepo, interactionOptions...)
 	interactionHandler := interfaceshttpinteraction.New(interactionService)
@@ -136,6 +168,43 @@ func Register(g *gin.Engine, cfg *infraconfig.Config, db *sql.DB) error {
 	authMiddleware := interfaceshttpmiddleware.NewJWTAuth(jwtManager)
 	optionalAuthMiddleware := interfaceshttpmiddleware.NewOptionalJWTAuth(jwtManager)
 	api := g.Group("/api")
+	cursorSecret := strings.TrimSpace(cfg.JWT.Secret)
+	if cursorSecret == "replace-with-strong-secret" {
+		// Keep local cursors unforgeable even with the checked-in example config.
+		cursorSecret = rand.Text()
+	}
+	searchService := applicationsearch.New(infrasearch.New(gormDB), feedRepo, searchSnapshots, cursorSecret)
+	if cfg.Hybrid != (domainsearch.HybridConfig{}) {
+		searchService.WithHybrid(cfg.Hybrid)
+	}
+	if cfg.Semantic.Search {
+		embedder, err := provider.New(cfg.Semantic, indexstore.Ledger{DB: gormDB})
+		if err != nil {
+			log.Printf("semantic search disabled: %v", err)
+		} else {
+			idx := applicationsemantic.NewIndex(indexstore.New(gormDB, embedder.Space()), embedder, cfg.Semantic.Capacity, cfg.Semantic.Concurrency)
+			searchService.WithIndex(idx)
+			go idx.Run(ctx, cfg.Semantic.Refresh)
+		}
+	}
+	searchHandler := interfaceshttpsearch.New(searchService)
+	api.GET("/search/videos", optionalAuthMiddleware, searchHandler.Videos)
+
+	ac := cfg.Assistant
+	if ac == (infraconfig.AssistantConfig{}) {
+		ac = infraconfig.DefaultAssistant()
+	}
+	quota := infracache.AssistantQuota{PerMinute: ac.PerMinute, DailyCalls: ac.DailyCalls, DailyTokens: ac.DailyTokens}
+	if cfg.Redis.Addr != "" {
+		quota.Client = redis.NewClient(&redis.Options{
+			Addr: cfg.Redis.Addr, Password: cfg.Redis.Password, DB: cfg.Redis.DB,
+			MaxRetries: -1, ContextTimeoutEnabled: true, DialTimeout: 300 * time.Millisecond,
+			ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond,
+		})
+		context.AfterFunc(ctx, func() { quota.Client.Close() })
+	}
+	bot := ai.New(conversation.Store{DB: gormDB}, searchService, feedRepo, model.New(ac.Model, quota, nil), quota, ac.Concurrency, ac.Timeout)
+	assistantHTTP.Register(api, authMiddleware, bot)
 
 	// RESTful 路由约定：路径表达资源，HTTP 方法表达动作。
 	// 会话资源用于登录态：创建会话表示登录，删除当前会话表示登出。
@@ -184,12 +253,16 @@ func Register(g *gin.Engine, cfg *infraconfig.Config, db *sql.DB) error {
 	api.GET("/preload-videos", authMiddleware, playbackHandler.ListPreloadVideos)
 	api.POST("/playback-qos-reports", authMiddleware, playbackHandler.CreateQoSReport)
 
-	internal := g.Group("/internal")
+	internalToken := strings.TrimSpace(cfg.Internal.Token)
+	if internalToken == "replace-with-internal-token" {
+		internalToken = ""
+	}
+	internal := g.Group("/internal", interfaceshttpmiddleware.NewInternalTokenAuth(internalToken))
 	internal.POST("/recommendation-candidates", recommendationHandler.ListCandidates)
 	internal.POST("/exposure-decisions", recommendationHandler.DecideExposures)
 	internal.POST("/exposures", recommendationHandler.SaveExposures)
-	internal.POST("/messages", interfaceshttpmiddleware.NewInternalTokenAuth(cfg.Internal.Token), messageHandler.Create)
-	internal.POST("/playback-qos-reports", interfaceshttpmiddleware.NewInternalTokenAuth(cfg.Internal.Token), playbackHandler.CreateInternalQoSReport)
+	internal.POST("/messages", messageHandler.Create)
+	internal.POST("/playback-qos-reports", playbackHandler.CreateInternalQoSReport)
 
 	return nil
 }

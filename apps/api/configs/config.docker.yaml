@@ -30,3 +30,55 @@ rabbitmq:
   exposure_exchange: "gcfeed.exposure"
   view_event_recorded_queue: "gcfeed.exposure.view_event_recorded"
   view_event_recorded_routing: "exposure.view_event_recorded"
+
+outbox:
+  batch: 16
+  concurrency: 4
+  poll: 500ms
+  lease: 30s
+  connect_timeout: 3s
+  write_timeout: 3s
+  confirm_timeout: 3s
+  retry_base: 1s
+  retry_max: 5m
+  max_attempts: 20
+  retention: 168h
+  maintenance: 5s
+
+# No backfill. Explicit opt-in required for both indexing and semantic queries.
+semantic:
+  provider: mock
+  endpoint: ""
+  model: text-embedding-v4
+  revision: v1
+  dimension: 512
+  timeout: 5s
+  indexing: false
+  search: false
+  capacity: 10000
+  concurrency: 2
+  refresh: 15s
+  lease: 30s
+  max_attempts: 5
+  max_calls: 32
+  max_tokens: 100000
+  max_micro_cny: 50000
+  micro_cny_per_1k: 500
+
+hybrid:
+  keyword_k: 50
+  semantic_k: 50
+  keyword_timeout: 300ms
+  semantic_timeout: 3s
+  keyword_weight: 1
+  semantic_weight: 1
+  rrf_constant: 60
+  min_cosine: 0.45
+
+assistant:
+  model: deepseek-flash
+  timeout: 55s
+  concurrency: 4
+  per_minute: 8
+  daily_calls: 100
+  daily_tokens: 200000

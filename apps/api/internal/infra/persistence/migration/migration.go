@@ -2,13 +2,17 @@ package migration
 
 import (
 	infraaccount "GCFeed/internal/infra/persistence/account"
+	ai "GCFeed/internal/infra/persistence/assistant"
 	infraembedding "GCFeed/internal/infra/persistence/embedding"
 	infraexposure "GCFeed/internal/infra/persistence/exposure"
 	infrafeed "GCFeed/internal/infra/persistence/feed"
 	infrainteraction "GCFeed/internal/infra/persistence/interaction"
 	inframessage "GCFeed/internal/infra/persistence/message"
+	infraoutbox "GCFeed/internal/infra/persistence/outbox"
 	infraplayback "GCFeed/internal/infra/persistence/playback"
 	infrarelation "GCFeed/internal/infra/persistence/relation"
+	infrasearch "GCFeed/internal/infra/persistence/search"
+	infrasemantic "GCFeed/internal/infra/persistence/semantic"
 	infravideo "GCFeed/internal/infra/persistence/video"
 	"errors"
 	"time"
@@ -24,7 +28,10 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := infravideo.EnsureStats(db); err != nil {
 		return err
 	}
-	return infrafeed.EnsureTimelineIndex(db)
+	if err := infrafeed.EnsureTimelineIndex(db); err != nil {
+		return err
+	}
+	return infrasearch.EnsureIndex(db)
 }
 
 func autoMigrateModels(db *gorm.DB) error {
@@ -32,9 +39,12 @@ func autoMigrateModels(db *gorm.DB) error {
 	for attempt := 0; attempt < 4; attempt++ {
 		err = db.AutoMigrate(
 			&infraaccount.UserModel{},
+			&ai.Conversation{},
 			&infraembedding.VideoEmbeddingModel{},
+			&infrasemantic.Task{}, &infrasemantic.Budget{},
 			&infravideo.VideoModel{},
 			&infravideo.VideoStatModel{},
+			&infraoutbox.Model{},
 			&infrafeed.InboxModel{},
 			&infraexposure.ViewEventModel{},
 			&infraexposure.ExposureModel{},

@@ -7,12 +7,12 @@
 
 | 方法 | 接口路径 | 作用 | 鉴权 | 幂等键 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/feed-items` | 获取按 scene 排序的视频流 | 可匿名 | - |
+| GET | `/api/feed-items` | 获取按 scene 排序的视频流 | following、recommend 需登录 | - |
 | POST | `/api/video-view-events` | 上报曝光和观看事件 | 登录 | - |
 
 ### 2.1 Feed Items API
 
-用于返回已上线视频，支持时间线和热榜 Feed。
+用于返回已上线视频，支持时间线、热榜、关注和推荐 Feed。
 
 #### GET `/api/feed-items`
 
@@ -22,7 +22,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `cursor` | query | string | 否 | - | 上一页返回的游标 |
 | `limit` | query | int | 否 | 10 | 返回数量，最大 100 |
-| `scene` | query | string | 否 | `timeline` | Feed 场景：`timeline`、`hot` |
+| `scene` | query | string | 否 | `timeline` | Feed 场景包括 `timeline`、`hot`、`following`、`recommend` |
 
 响应：
 
@@ -52,7 +52,7 @@
 
 排序规则：
 
-`scene=timeline`：
+`scene=timeline` 和 `scene=following`
 
 | 排序字段 | 方向 | 说明 |
 | --- | --- | --- |
@@ -68,7 +68,7 @@
 
 游标内容：
 
-`scene=timeline`：
+`scene=timeline` 和 `scene=following`
 
 | 字段 | 说明 |
 | --- | --- |
@@ -150,3 +150,19 @@ feed:hot:window:v1:{windowEndUnix}
 ```
 
 读取热榜时，Feed Service 合并窗口结束分钟前 60 个分钟桶，移除汇总分小于等于 0 的条目，再按分数倒序读取当前页。分钟桶 TTL 为 2 小时，窗口临时 key TTL 为 2 分钟。
+
+## 6. 关注流验证
+
+`scene=following` 使用当前登录用户的关注关系。客户端应根据 `has_more` 继续翻页。无登录态返回 401，非法游标返回 400。索引和数据库的职责见[关注流架构](../architecture.md#31-关注流的推拉分发与查询)。
+
+从项目根目录运行以下命令。脚本启动独立的 MySQL 8.4 和 Redis 7.4 容器，使用本机随机端口，退出时清理测试容器及其匿名卷。
+
+```bash
+./scripts/test-following.sh -race -run 'Following|Fanout|Backfill' -v
+```
+
+也可指定专用实例的 `GCFEED_TEST_REDIS_ADDR` 和 `GCFEED_TEST_MYSQL_DSN`，在 `apps/api` 运行 `go test -count=1 ./...`。测试使用 Redis DB 15，并创建、删除独立的临时 MySQL 库。未配置环境变量时，依赖对应实例的用例会跳过。
+
+- `TestFollowingRedisOrder` 逐条翻页，覆盖同时间、同后六位、亚秒顺序、大 ID 和超出双精度安全整数范围的旧分数。
+- `TestFollowingRedisMySQLTraversal` 逐页比对两端排序，验证 1512 条静态数据、两个裁剪上限、部分缺失、只有旧索引和错误类型的 key。
+- `TestFollowingConcurrentBackfillFanoutUnfollow` 在回填和 Fanout 选中用户后暂停写入，取关提交后再释放，随后验证重新关注、热卡片、删除和下线。发布事件在进程内交给真实 Worker 处理，未经过 RabbitMQ。

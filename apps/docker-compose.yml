@@ -48,6 +48,8 @@ services:
       context: ./api
       dockerfile: Dockerfile
     container_name: gcfeed-api
+    environment:
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     depends_on:
       mysql:
         condition: service_healthy

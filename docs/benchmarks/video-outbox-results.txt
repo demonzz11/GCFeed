@@ -1,0 +1,53 @@
+go test -count=1 -p 1 -json ./...
+Top-level 82, subtests 15, failed 0, skipped 0
+TestOutboxConfig PASS 0s
+TestConfirmAndReturn/routed PASS 0s
+TestConfirmAndReturn/return_and_ack_both_ready PASS 0s
+TestConfirmAndReturn/return_and_nack PASS 0s
+TestConfirmAndReturn/nack PASS 0s
+TestConfirmAndReturn/wrong_tag PASS 0s
+TestConfirmAndReturn/closed PASS 0s
+TestConfirmAndReturn PASS 0s
+  video_publisher_test.go:138: socket write interrupted after 151.321106ms (confirm timeout 3s)
+TestVideoPublisherWriteDeadline PASS 0.15s
+TestVideoPublisherLostConfirm PASS 0.28s
+TestFollowingConcurrentBackfillFanoutUnfollow PASS 1.59s
+  2026/12/12 21:35:27 outbox id=2 target=embedding attempt=1 publish: video delivery unroutable: 312 NO_ROUTE
+  2026/12/12 21:35:27 outbox id=2 target=embedding attempt=2 publish: video delivery unroutable: 312 NO_ROUTE
+  2026/12/12 21:35:27 outbox id=2 target=embedding attempt=3 publish: video delivery unroutable: 312 NO_ROUTE
+TestOutboxMandatoryReturnAndReplay PASS 1.75s
+  2026/12/12 21:35:28 outbox id=2 state update: Error 1644 (45000): confirmed but DB update failed
+  2026/12/12 21:35:28 outbox id=1 state update: Error 1644 (45000): confirmed but DB update failed
+TestOutboxConfirmThenSQLFailure PASS 2.82s
+TestOutboxBrokerOutage PASS 3.58s
+TestOutboxAtomicPublish PASS 1.54s
+TestOutboxConcurrentClaims PASS 1.4s
+TestOutboxLeaseCrash PASS 2.58s
+TestVideoPublishedEvent PASS 0s
+go test -race -count=1 -p 1 -json ./...
+Top-level 82, subtests 15, failed 0, skipped 0
+TestOutboxConfig PASS 0s
+TestConfirmAndReturn/routed PASS 0s
+TestConfirmAndReturn/return_and_ack_both_ready PASS 0s
+TestConfirmAndReturn/return_and_nack PASS 0s
+TestConfirmAndReturn/nack PASS 0s
+TestConfirmAndReturn/wrong_tag PASS 0s
+TestConfirmAndReturn/closed PASS 0s
+TestConfirmAndReturn PASS 0s
+  video_publisher_test.go:138: socket write interrupted after 150.965939ms (confirm timeout 3s)
+TestVideoPublisherWriteDeadline PASS 0.15s
+TestVideoPublisherLostConfirm PASS 0.29s
+TestFollowingConcurrentBackfillFanoutUnfollow PASS 1.72s
+  2026/12/12 21:35:57 outbox id=2 target=embedding attempt=1 publish: video delivery unroutable: 312 NO_ROUTE
+  2026/12/12 21:35:57 outbox id=2 target=embedding attempt=2 publish: video delivery unroutable: 312 NO_ROUTE
+  2026/12/12 21:35:57 outbox id=2 target=embedding attempt=3 publish: video delivery unroutable: 312 NO_ROUTE
+TestOutboxMandatoryReturnAndReplay PASS 1.82s
+  2026/12/12 21:35:59 outbox id=2 state update: Error 1644 (45000): confirmed but DB update failed
+  2026/12/12 21:35:59 outbox id=1 state update: Error 1644 (45000): confirmed but DB update failed
+TestOutboxConfirmThenSQLFailure PASS 2.94s
+TestOutboxBrokerOutage PASS 3.49s
+TestOutboxAtomicPublish PASS 1.68s
+TestOutboxConcurrentClaims PASS 1.64s
+TestOutboxLeaseCrash PASS 1.96s
+TestVideoPublishedEvent PASS 0s
+go vet ./... PASS (exit 0)

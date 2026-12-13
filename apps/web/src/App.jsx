@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SearchBox, SearchPage, VideoPage } from "./Search";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+const Assistant = lazy(() => import("./Assistant"));
 const TOKEN_KEY = "gcfeed.accessToken";
 const USER_KEY = "gcfeed.user";
 const PUBLIC_PROFILE_KEY = "gcfeed.publicProfiles";
@@ -43,13 +45,13 @@ const emptyProfile = {
 };
 
 function App() {
-  const [route, setRoute] = useState(() => normalizeRoute(window.location.pathname));
+  const [route, setRoute] = useState(() => normalizeRoute(window.location.pathname + window.location.search));
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || "");
   const [user, setUser] = useState(() => readStoredUser());
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    const handlePopState = () => setRoute(normalizeRoute(window.location.pathname));
+    const handlePopState = () => setRoute(normalizeRoute(window.location.pathname + window.location.search));
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
@@ -128,6 +130,33 @@ function App() {
         onLogout={() => logout(session, setRoute)}
       >
         <ProfilePage session={session} onNavigate={(path) => navigate(path, setRoute)} />
+      </AppShell>
+    );
+  }
+
+  if (route === "/assistant" || route.startsWith("/assistant?")) {
+    const onNavigate = path => navigate(path, setRoute);
+    return (
+      <AppShell user={user} route={route} authenticated={Boolean(token && user)} unreadCount={unreadCount}
+        onNavigate={onNavigate} onLogout={() => logout(session, setRoute)}>
+        <Suspense fallback={<p role="status">正在加载助手…</p>}>
+          <Assistant key={route + ":" + (user?.id || "guest")} route={route} token={token}
+            request={apiRequest} onNavigate={onNavigate} />
+        </Suspense>
+      </AppShell>
+    );
+  }
+
+  const videoRoute = /^\/videos\/(\d+)$/.exec(route);
+  if (route === "/search" || route.startsWith("/search?") || videoRoute) {
+    const onNavigate = path => navigate(path, setRoute);
+    return (
+      <AppShell user={user} route={route} authenticated={Boolean(token && user)}
+        unreadCount={unreadCount} onNavigate={onNavigate} onLogout={() => logout(session, setRoute)}>
+        {videoRoute
+          ? <VideoPage key={route} id={videoRoute[1]} request={apiRequest} WorkPlayer={WorkPlayer} onNavigate={onNavigate} />
+          : <SearchPage key={route + ":" + (user?.id || "guest")} mode={searchMode(route)} query={searchQuery(route)}
+              token={token} request={apiRequest} VideoGrid={VideoGrid} onNavigate={onNavigate} />}
       </AppShell>
     );
   }
@@ -311,6 +340,7 @@ function AppShell({ children, user, route, authenticated, unreadCount, onNavigat
   return (
     <div className="app-shell">
       <TopNav
+        mode={searchMode(route)} query={searchQuery(route)}
         user={displayUser}
         authenticated={authenticated}
         unreadCount={unreadCount}
@@ -329,6 +359,10 @@ function AppShell({ children, user, route, authenticated, unreadCount, onNavigat
               <span>{scene.label}</span>
             </button>
           ))}
+          <button aria-label="AI 助手" className={`sidebar-link ${route.startsWith("/assistant") ? "active" : ""}`} onClick={() => onNavigate("/assistant")}>
+            <span className="material-symbols-outlined">forum</span>
+            <span>AI 助手</span>
+          </button>
           <button className={`sidebar-link ${route === "/messages" ? "active" : ""}`} onClick={() => onNavigate(authenticated ? "/messages" : "/auth")}>
             <span className="material-symbols-outlined filled">notifications</span>
             <span>消息</span>
@@ -341,7 +375,7 @@ function AppShell({ children, user, route, authenticated, unreadCount, onNavigat
   );
 }
 
-function TopNav({ user, authenticated, unreadCount, onNavigate, onLogout }) {
+function TopNav({ mode, query, user, authenticated, unreadCount, onNavigate, onLogout }) {
   return (
     <header className="top-nav">
       <div className="top-left">
@@ -350,10 +384,7 @@ function TopNav({ user, authenticated, unreadCount, onNavigate, onLogout }) {
         </button>
       </div>
       <div className="top-center">
-        <label className="search-box">
-          <span className="material-symbols-outlined">search</span>
-          <input placeholder="搜索" />
-        </label>
+        <SearchBox mode={mode} query={query} onNavigate={onNavigate} />
       </div>
       <div className="top-actions">
         <button className="upload-button" onClick={() => onNavigate(authenticated ? "/upload" : "/auth")}>
@@ -1953,6 +1984,7 @@ function VideoGrid({ videos, state, onSelect }) {
           </div>
           <div className="work-meta">
             <h3>{video.title}</h3>
+            {video.author_nickname && <p>{video.author_nickname}</p>}
             <p>{formatMetric(video.like_count || 0)} 点赞 · {formatMetric(video.comment_count || 0)} 评论</p>
             <span className="status-badge">{video.status === 0 ? "审核中" : "已发布"}</span>
           </div>
@@ -2085,10 +2117,22 @@ function RelationModal({
   );
 }
 
-function WorkViewer({ video, onClose }) {
+function WorkPlayer({ video }) {
   const media = video.media_url || video.cover_url || image.stage;
   const cover = video.cover_url || image.stage;
 
+  return (
+    <div className="work-viewer-stage">
+      {isVideoSource(media) ? (
+        <video src={media} poster={cover} controls autoPlay playsInline />
+      ) : (
+        <img src={cover} alt="" />
+      )}
+    </div>
+  );
+}
+
+function WorkViewer({ video, onClose }) {
   return (
     <div className="modal-backdrop work-viewer-backdrop" role="presentation" onClick={onClose}>
       <section className="work-viewer" onClick={(event) => event.stopPropagation()}>
@@ -2101,13 +2145,7 @@ function WorkViewer({ video, onClose }) {
             <span className="material-symbols-outlined">close</span>
           </button>
         </header>
-        <div className="work-viewer-stage">
-          {isVideoSource(media) ? (
-            <video src={media} poster={cover} controls autoPlay playsInline />
-          ) : (
-            <img src={cover} alt="" />
-          )}
-        </div>
+        <WorkPlayer video={video} />
       </section>
     </div>
   );
@@ -2265,7 +2303,19 @@ function UploadPage({ session, onNavigate }) {
   );
 }
 
-function normalizeRoute(pathname) {
+function searchMode(route) {
+  const mode = route.startsWith("/search?") && new URLSearchParams(route.slice(8)).get("mode");
+  return ["semantic", "hybrid"].includes(mode) ? mode : "keyword";
+}
+
+function searchQuery(route) {
+  return route.startsWith("/search?") ? new URLSearchParams(route.slice(8)).get("q") || "" : "";
+}
+
+function normalizeRoute(path) {
+  const pathname = path.split("?")[0];
+  if (pathname === "/search" || pathname === "/assistant") return path;
+  if (/^\/videos\/\d+$/.test(pathname)) return pathname;
   if (pathname === "/login") return "/auth";
   if (pathname === "/me") return "/profile";
   if (/^\/users\/\d+$/.test(pathname)) return pathname;
@@ -2644,6 +2694,7 @@ async function apiRequest(path, options = {}) {
 
   const response = await fetch(path, {
     method: options.method || "GET",
+    signal: options.signal,
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined
   });

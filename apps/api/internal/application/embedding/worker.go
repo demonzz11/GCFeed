@@ -12,7 +12,12 @@ type PublishedEventConsumer interface {
 	ConsumeVideoPublishedForEmbedding(ctx context.Context, handler func(context.Context, *applicationvideo.PublishedEvent) error) error
 }
 
+type TaskWriter interface {
+	Ensure(context.Context, int64) error
+}
+
 type VideoEmbeddingWorker struct {
+	tasks    TaskWriter
 	service  *Service
 	consumer PublishedEventConsumer
 }
@@ -22,6 +27,11 @@ func NewVideoEmbeddingWorker(service *Service, consumer PublishedEventConsumer) 
 		service:  service,
 		consumer: consumer,
 	}
+}
+
+func (w *VideoEmbeddingWorker) WithTasks(tasks TaskWriter) *VideoEmbeddingWorker {
+	w.tasks = tasks
+	return w
 }
 
 func (w *VideoEmbeddingWorker) Start(ctx context.Context) error {
@@ -41,5 +51,9 @@ func (w *VideoEmbeddingWorker) HandleVideoPublished(ctx context.Context, event *
 		return nil
 	}
 	_, err = w.service.GenerateForPublishedVideo(ctx, event)
-	return err
+	if err != nil || w.tasks == nil {
+		return err
+	}
+	// Only ACK after both idempotent local writes. Never call a paid model here.
+	return w.tasks.Ensure(ctx, event.VideoID)
 }

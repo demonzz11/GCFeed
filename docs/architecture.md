@@ -32,7 +32,8 @@ flowchart LR
   MySQL[("MySQL<br/>业务数据")]
   Uploads[("uploads<br/>视频 / 封面 / 头像")]
   Redis[("Redis<br/>缓存与计数")]
-  MQ[("MQ<br/>异步事件")]
+  MQ[("RabbitMQ<br/>异步事件")]
+  Worker["Worker<br/>Relay 与消费者"]
   ObjectStorage[("对象存储<br/>媒体文件")]
 
   Web -->|"调用管理与浏览接口"| API
@@ -40,13 +41,16 @@ flowchart LR
   API -->|"读写 account / video / video_stat"| MySQL
   API -->|"保存和读取本地文件"| Uploads
   API -.->|"缓存 Feed 与计数"| Redis
-  API -.->|"投递互动和审核事件"| MQ
+  API -.->|"互动和曝光事件"| MQ
+  MySQL -->|"视频发布投递记录"| Worker
+  Worker -->|"分别投递两个目标"| MQ
+  MQ -->|"消费事件"| Worker
   API -.->|"迁移媒体文件"| ObjectStorage
 
   class Web,Client client;
-  class API system;
-  class MySQL,Uploads store;
-  class Redis,MQ,ObjectStorage future;
+  class API,Worker system;
+  class MySQL,Uploads,Redis,MQ store;
+  class ObjectStorage future;
   linkStyle default stroke:#94A3B8,stroke-width:1.4px
 ```
 
@@ -171,9 +175,9 @@ sequenceDiagram
   C->>R: POST /api/videos
   R->>H: Video.Create
   H->>S: CreatePublished
-  S->>Repo: Save video and video_stat
-  Repo->>DB: INSERT video, video_stat
-  DB-->>Repo: 返回 video id
+  S->>Repo: 保存视频、计数和两个投递目标
+  Repo->>DB: 事务写入 video、video_stat、video_event_outbox
+  DB-->>Repo: 提交后返回 video id 和实际发布时间
   Repo-->>S: 返回视频实体
   S-->>H: 返回视频详情
   H-->>C: 201 Created
@@ -205,6 +209,117 @@ sequenceDiagram
   S-->>H: 返回一小时热榜 items + cursor
   H-->>C: 返回 hot feed items
 ```
+
+### 3.1 关注流的推拉分发与查询
+
+`GET /api/feed-items?scene=following` 需要登录。发布服务在保存视频的事务里读回实际落库的 `published_at`，让发布事件和关注回填使用相同精度。普通作者由 Worker 按粉丝 ID 分批推送，大 V 只维护作者自己的发件箱。
+
+```mermaid
+flowchart TD
+    Worker[发布事件 Worker] -->|粉丝少于 10000| Inbox[Redis 用户 Inbox]
+    Worker -->|粉丝至少 10000| Outbox[Redis 作者 Outbox]
+    Follow[关注普通作者] -->|回填最近 100 条| Inbox
+    Inbox --> Candidates[按发布时间和视频 ID 合并去重]
+    Outbox --> Candidates
+    Candidates -->|满页提供查询下界| SQL[MySQL 校验关注关系和视频状态]
+    Candidates -->|不足或不可用| Full[MySQL 按原游标查页]
+    SQL -->|少于 limit + 1| Full
+    SQL -->|达到 limit + 1| Page[确定顺序、has_more 和游标]
+    Full --> Page
+    Page --> Cards[按通过校验的 ID 批量组装卡片与计数]
+```
+
+两种 SQL 都要求 `user_follow.status = 1`、`video.status = 2`、`published_at IS NOT NULL`。取关提交后，即使旧 Fanout 或回填把视频重新写进 Inbox，后续查页也会排除它。缓存卡片仅提供展示字段。MySQL 查页失败时返回加载错误。
+
+可见性以最后一次成功的查页语句读取的状态为准。请求之间没有共享数据库快照。静态集合可完整遍历，刷新首页才能看到排在已读游标之前的新内容。[查询边界与迁移](optimization.md#8-关注流分发与有界回源)说明了每页成本与上线步骤。
+
+<a id="video-outbox"></a>
+
+### 3.2 视频发布与可靠投递
+
+`video_event_outbox` 是 MySQL 中的投递记录。上节的作者 Outbox 是 Redis 关注流候选索引。一个视频发布事件共享一份 EventID 和内容快照，在 MySQL 中分别记录 Fanout 与 Embedding 两个目标的进度。创建时沿用作者和非空幂等键的唯一约束。
+
+```mermaid
+flowchart LR
+    API[视频发布 API] -->|同一事务| DB[(video + video_stat + 两条投递记录)]
+    subgraph W[现有 Worker 进程]
+        Relay[Outbox Relay]
+        Fan[Fanout]
+        Emb[Embedding]
+    end
+    DB -->|短事务领取| Relay
+    Relay -->|带租约凭证写回| DB
+    Relay -->|按队列名定向发送| Q1[RabbitMQ 发布队列]
+    Relay -->|按队列名定向发送| Q2[RabbitMQ 向量队列]
+    Q1 --> Fan
+    Q2 --> Emb
+    Fan -->|固定 member| Redis[(Redis)]
+    Emb -->|按视频和模型更新| Vector[(video_embedding)]
+```
+
+新 API 只写 MySQL。旧 Topic Exchange 和绑定仍在，兼容滚动升级期间的旧生产者。Relay 通过默认交换机分别投递到配置中的两个队列。一个目标缺失时，另一个目标仍能独立完成。
+
+```mermaid
+sequenceDiagram
+    participant API as VideoService
+    participant DB as MySQL
+    participant R as Worker Relay
+    participant B as RabbitMQ
+    participant C as 对应消费者
+    API->>DB: BEGIN，插入 video，回读 published_at
+    API->>DB: 插入 video_stat 和两条相同快照，COMMIT
+    DB-->>API: 成功后才返回 HTTP 201
+    R->>B: 连接，启用 Confirm 并注册通知
+    R->>DB: 短事务 SELECT FOR UPDATE SKIP LOCKED
+    R->>DB: 写 PROCESSING、租约与尝试次数，COMMIT
+    R->>B: Persistent + mandatory，MessageId 为原 EventID
+    alt 不可路由
+        B-->>R: basic.return 后仍可能收到 basic.ack
+        R->>DB: 按目标安排重试或转 DEAD
+    else 正确认收且无 Return
+        B-->>R: basic.ack
+        R->>DB: 凭有效租约更新 SENT
+        B->>C: 独立消费，可早于 SENT 写回
+        C-->>B: 处理后手动 ACK
+    else 写入超时、NACK、确认超时或通道关闭
+        R->>DB: 有效租约内安排重试，状态写回失败则等待租约回收
+    end
+```
+
+每个发布协程独占 TCP 连接和 Channel，同一时刻仅有一条未确认消息。amqp091-go v1.10.0 对写入阶段的 Context 不提供中断保证，写入截止时主动关闭底层连接。该版本先同步投递 Return 通知，再投递 Confirm。发布器在读取匹配的 Confirm 后检查缓冲的 Return，避免两个通知都可读时随机选中 ACK 造成误判。不确定结果的连接直接废弃。
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: 同事务创建
+    PENDING --> PROCESSING: 到期领取，尝试次数加一
+    PROCESSING --> SENT: 有效租约，确认成功且无退回
+    PROCESSING --> PENDING: 发送失败后退避或租约到期
+    PROCESSING --> DEAD: 失败或租约到期且次数耗尽
+    DEAD --> PENDING: 人工指定行重放
+    SENT --> [*]: 超过保留期后分批清理
+```
+
+状态编号按 PENDING、PROCESSING、SENT、DEAD 依次为 0、1、2、3。完成写入要求行 ID、PROCESSING 状态、当前租约 Token 和未过期条件同时成立，时间按 MySQL 时钟判断。未确认或确认后状态丢失可能产生重复消息。SENT 只描述目标队列的接收结果。
+
+消费前查当前视频发布状态。已删除或下线的视频不再触发新处理。Fanout 继续使用确定性 ZSET member，只预热卡片，计数沿用读穿缓存，避免重投覆盖更新的 Redis 计数。Embedding 保留视频与模型的联合主键和 Upsert。详见[故障注入结果和恢复步骤](benchmarks/video-outbox.md)。
+
+### 3.3 站内 AI 对话
+
+```mermaid
+flowchart LR
+  Web["Web /assistant"] -->|"JWT + POST"| AI["Assistant Service"]
+  AI -->|"限流与预算"| R[(Redis)]
+  AI -->|"会话归属与版本"| DB[(MySQL)]
+  AI -->|"Chat Completions"| DS["DeepSeek"]
+  DS -->|"流式内容或受限工具调用"| AI
+  AI -->|"search_videos"| S["Search / keyword"]
+  AI -->|"get_video 与引用复核"| C["公开卡片查询"]
+  S --> DB
+  C --> DB
+  AI -->|"SSE + 可见视频卡片"| Web
+```
+
+[AI 助手](modules/assistant.md)为可选能力。模型只在登录用户主动发送时调用，正常搜索、播放、Feed 和 Worker 不依赖模型。标题及描述是当前问答依据，视频卡片来自数据库。服务端按用户和修订号更新 `ai_conversation`，推理期间不持有数据库事务。
 
 ## 4. 数据模型
 
@@ -313,6 +428,6 @@ flowchart TB
 
 - 当前代码以 Go API 单体承载账户、视频、Feed 与上传能力，内部按接口层、应用层、领域层、基础设施层组织。
 - 对外接口统一挂载在 `/api/*`，静态文件通过 `/uploads/*` 访问，健康检查使用 `/health`。
-- 数据持久化使用 MySQL，GORM 自动迁移 `account`、`video`、`video_stat` 三张表。
-- Feed 通过 `scene` 分发策略：`timeline` 按 `published_at DESC, id DESC` 排序，`hot` 按最近 60 分钟互动热度排序，并通过 Base64 游标分页。
+- 数据持久化使用 MySQL，GORM 自动迁移 `account`、`video`、`video_stat`、`user_follow`、`user_relation_stat` 等表。
+- Feed 通过 `scene` 分发策略。`timeline` 和 `following` 按 `published_at DESC, id DESC` 排序，`hot` 按最近 60 分钟互动热度排序，并通过 Base64 游标分页。
 - 推荐、互动、审核、消息、治理和监控模块作为演进边界保留，后续可从单体内模块逐步扩展为异步事件和独立服务。

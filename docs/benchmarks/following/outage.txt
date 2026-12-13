@@ -1,0 +1,6 @@
+Version A
+redis: 2026/12/12 07:17:04 pool.go:717: redis: connection pool: failed to dial after 5 attempts: dial tcp 127.0.0.1:32773: connect: connection refused
+Version B
+redis: 2026/12/12 07:17:14 pool.go:717: redis: connection pool: failed to dial after 5 attempts: dial tcp 127.0.0.1:32773: connect: connection refused
+Version C
+redis: 2026/12/12 07:17:46 pool.go:717: redis: connection pool: failed to dial after 5 attempts: dial tcp 127.0.0.1:32773: connect: connection refused

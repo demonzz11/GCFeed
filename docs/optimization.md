@@ -89,7 +89,7 @@ Redis 用于读性能和短期状态，RabbitMQ 用于削峰和异步落库，My
 
 | 场景 | 排序 | 游标字段 |
 | --- | --- | --- |
-| Timeline | `published_at DESC, id DESC` | `published_at`、`video_id` |
+| Timeline / Following | `published_at DESC, id DESC` | `published_at`、`video_id` |
 | Hot | `hot_score DESC, video_id DESC` | `window_end`、`offset` |
 | 评论 | `created_at DESC, id DESC` | `created_at`、`comment_id` |
 
@@ -128,23 +128,34 @@ HTTP Handler
 | Worker 重复消费 | 使用唯一键和幂等键保证安全 |
 | 缓存计数偏差 | TTL 过期后回源修正 |
 
-## 8. 发布放大
+## 8. 关注流分发与有界回源
 
-问题：作者发布视频后，如果同步写入所有粉丝 inbox，发布耗时会随粉丝数线性增长。
+### 排序与游标
 
-优化：
+v1 使用 `Unix秒 × 1000000 + videoID % 1000000`。当前年代的分数还小于 `2^53`，但计算时已经丢了亚秒和 ID 高位。两个分数相同的成员遇到排他分数游标会一起被跳过。远期日期的复合分数超过 `2^53` 后，相邻整数还可能被舍入到同一个浮点值。
 
-- 小粉丝量作者可同步写入关注流 inbox。
-- 大粉丝量作者走 RabbitMQ fanout worker。
-- 粉丝数超过阈值时按批次写 Redis inbox。
-- 关注新作者时可回填作者近期视频。
-- Redis inbox 保留固定长度，避免无限增长。
+v2 的 ZSET 分数固定为 0。成员格式为 `YYYYMMDDhhmmss.nnnnnnnnn:19位视频ID:19位作者ID`，时间统一为 UTC，正整数左侧补零。所有成员同分，`ZREVRANGEBYLEX` 的字典序与 MySQL 的 `published_at DESC, id DESC` 一致。游标上界使用排他的“时间:视频ID”前缀，带作者后缀的当前视频会被排除，同一时间更小的 ID 仍可读。数据库列的实际精度决定哪些时间能区分。
 
-验收：
+### 候选覆盖与查询预算
 
-- 发布接口响应时间与粉丝数解耦。
-- Worker 可重复消费同一发布事件。
-- inbox 长度受控。
+1. 发布 Worker 对粉丝数不足 10000 的作者每批最多处理 500 名粉丝，向每人的 Inbox 推送。其余作者只写 Outbox。新关注普通作者时最多回填最近 100 条。Lua 将写入、按排名裁剪、裁剪标记和 TTL 更新放在一次原子操作内。
+2. 设 `K = limit + 1`，上限 101。查大 V ID 最多返回 33 个，用第 33 个判断是否超预算。超过 32 个时直接查 MySQL。其余请求读取 1 个 Inbox 和最多 32 个 Outbox，每源最多 K 条，合并后按视频 ID 去重。Redis 失败或候选不足时按原游标查 MySQL。
+3. 候选满 K 条时，取末项的二元组作下界。MySQL 对所有有效关注和已发布视频查询 `下界 ≤ (published_at, id) < 游标`，首页无上界。查询覆盖区间内未写入 Redis 的视频。取满 K 条时，更早的视频无法进入这一页。若不足 K 条，去掉下界，从原游标重查一次，使用第二次结果。两次结果没有拼接，避免混合两个快照。
+4. 每页最多两次排序查页，每次返回至多 K 条。另有大 V 查询及卡片、计数、互动状态的批量读取。`LIMIT` 不限制 MySQL 内部扫描行数。上线时结合执行计划、扫描行数和 P95 评估额外开销。
+5. `gcfeed_feed_cache_requests_total{area="following"}` 的 `result` 标记当前窗口。SQL 确认无结果为 `empty`，无候选且缺源为 `missing`，缺少部分来源、内容不符或解析失败为 `partial`，曾裁剪且候选短于 SQL 页为 `trimmed`，本页匹配为 `hit`，Redis 读取失败为 `error`。裁剪标记表明该源曾经裁剪，不能证明每个缺口的成因。任何标记都不能代替可见性校验。
+
+### v2 部署与回滚
+
+| 来源 | Key 模板 | 保留条数 |
+| --- | --- | --- |
+| 用户 Inbox | `feed:following:inbox:v2:{用户ID}` | 1000 |
+| 作者 Outbox | `feed:following:author:v2:{作者ID}` | 500 |
+
+花括号是实际 key 的一部分。索引和同槽的 `:trimmed` 标记随写入续期 30 天。索引重建时重置旧标记。v1 的卡片、计数、热榜与关注索引互相独立。
+
+- 先切换 API 读流量到新版本，再升级 Worker。新 API 仅查 v2，旧 Worker 只写 v1 时通过 MySQL 补齐。旧 API 仍有原来的漏洞，应尽快排空。无需停机拷贝或全库清缓存。
+- 发布和关注回填逐步建立 v2，未覆盖的历史持续由 MySQL 提供。旧关注索引在最后一次写入后按原 TTL 过期。HTTP 游标仍使用 RFC3339Nano 时间和完整 ID，已在 v1 跳过的内容需重新从首页读取。
+- 可单独回退 Worker，保留新 API 的数据库校验。回退旧 API 会重新引入错误排序和越权展示风险。如需继续提供关注流，保留新读路径或在装配时让 FollowingStrategy 只用 MySQL。
 
 ## 9. Hot Feed
 

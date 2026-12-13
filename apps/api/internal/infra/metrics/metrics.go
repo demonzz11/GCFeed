@@ -52,6 +52,16 @@ var (
 		[]string{"scene", "result"},
 	)
 
+	FeedStageDuration = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "gcfeed",
+			Name:      "feed_stage_duration_seconds",
+			Help:      "Feed stage duration. Assembly includes card, stat and viewer reads.",
+			Buckets:   []float64{.0001, .0005, .001, .005, .01, .02, .05, .1, .3, 1, 5},
+		},
+		[]string{"stage"},
+	)
+
 	FeedItemsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: "gcfeed",
@@ -134,6 +144,7 @@ func init() {
 		HTTPRequestDuration,
 		FeedRequestsTotal,
 		FeedRequestDuration,
+		FeedStageDuration,
 		FeedItemsTotal,
 		FeedCacheRequestsTotal,
 		FeedCacheWritesTotal,

@@ -1,13 +1,19 @@
 package infraconfig
 
+import domainsearch "GCFeed/internal/domain/search"
+
 // Config 是应用启动配置的根结构，对应 configs/config.yaml。
 type Config struct {
-	Port     int            `yaml:"port"`
-	JWT      JWTConfig      `yaml:"jwt"`
-	Internal InternalConfig `yaml:"internal"`
-	Database DatabaseConfig `yaml:"database"`
-	Redis    RedisConfig    `yaml:"redis"`
-	RabbitMQ RabbitMQConfig `yaml:"rabbitmq"`
+	Assistant AssistantConfig           `yaml:"assistant"`
+	Hybrid    domainsearch.HybridConfig `yaml:"hybrid"`
+	Semantic  SemanticConfig            `yaml:"semantic"`
+	Outbox    OutboxConfig              `yaml:"outbox"`
+	Port      int                       `yaml:"port"`
+	JWT       JWTConfig                 `yaml:"jwt"`
+	Internal  InternalConfig            `yaml:"internal"`
+	Database  DatabaseConfig            `yaml:"database"`
+	Redis     RedisConfig               `yaml:"redis"`
+	RabbitMQ  RabbitMQConfig            `yaml:"rabbitmq"`
 }
 
 // JWTConfig 保存 JWT 签名密钥和访问 token 有效期。

@@ -44,15 +44,11 @@ type videoListAPIResponse struct {
 
 // memoryVideoRepo 是视频测试用的内存仓储，模拟发布、查询、幂等和软删除。
 type memoryVideoRepo struct {
+	events        []*applicationvideo.PublishedEvent
 	mu            sync.Mutex
 	nextID        int64
 	byID          map[int64]*domainvideo.Video
 	byIdempotency map[string]int64
-}
-
-type memoryVideoPublisher struct {
-	mu     sync.Mutex
-	events []*applicationvideo.PublishedEvent
 }
 
 func newMemoryVideoRepo() *memoryVideoRepo {
@@ -78,6 +74,7 @@ func (r *memoryVideoRepo) Save(ctx context.Context, video *domainvideo.Video) er
 
 	now := time.Now()
 	video.ID = r.nextID
+	r.events = append(r.events, domainvideo.NewPublishedEvent(video))
 	r.nextID++
 	if video.CreatedAt.IsZero() {
 		video.CreatedAt = now
@@ -170,19 +167,6 @@ func (r *memoryVideoRepo) UpdateStatus(ctx context.Context, video *domainvideo.V
 	return nil
 }
 
-func (p *memoryVideoPublisher) PublishVideoPublished(ctx context.Context, event *applicationvideo.PublishedEvent) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.events = append(p.events, event)
-	return nil
-}
-
-func (p *memoryVideoPublisher) EventCount() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.events)
-}
-
 // TestVideoAPIFlow 覆盖视频发布、幂等重放、详情、列表、删除和重复删除。
 func TestVideoAPIFlow(t *testing.T) {
 	router, jwtManager := newVideoRouter(t)
@@ -264,8 +248,7 @@ func TestVideoAPIFlow(t *testing.T) {
 }
 
 func TestVideoPublishedEvent(t *testing.T) {
-	publisher := &memoryVideoPublisher{}
-	router, jwtManager, _ := newVideoRouterWithPublisher(t, publisher)
+	router, jwtManager, repo := newVideoRouterWithRepo(t)
 	token := signTestToken(t, jwtManager, 42)
 
 	createResponse := performVideoJSONRequest(
@@ -277,8 +260,8 @@ func TestVideoPublishedEvent(t *testing.T) {
 		"create-video-event",
 	)
 	requireStatus(t, createResponse, http.StatusCreated)
-	if publisher.EventCount() != 1 {
-		t.Fatalf("unexpected published event count after create: %d", publisher.EventCount())
+	if len(repo.events) != 1 {
+		t.Fatalf("unexpected published event count after create: %d", len(repo.events))
 	}
 
 	replayResponse := performVideoJSONRequest(
@@ -290,8 +273,8 @@ func TestVideoPublishedEvent(t *testing.T) {
 		"create-video-event",
 	)
 	requireStatus(t, replayResponse, http.StatusOK)
-	if publisher.EventCount() != 1 {
-		t.Fatalf("unexpected published event count after replay: %d", publisher.EventCount())
+	if len(repo.events) != 1 {
+		t.Fatalf("unexpected published event count after replay: %d", len(repo.events))
 	}
 }
 
@@ -349,11 +332,11 @@ func TestVideoAPIValidation(t *testing.T) {
 
 // newVideoRouter 只装配视频相关路由，便于视频模块独立测试。
 func newVideoRouter(t *testing.T) (*gin.Engine, *infrajwt.Manager) {
-	router, jwtManager, _ := newVideoRouterWithPublisher(t, nil)
+	router, jwtManager, _ := newVideoRouterWithRepo(t)
 	return router, jwtManager
 }
 
-func newVideoRouterWithPublisher(t *testing.T, publisher applicationvideo.PublishedEventPublisher) (*gin.Engine, *infrajwt.Manager, *memoryVideoRepo) {
+func newVideoRouterWithRepo(t *testing.T) (*gin.Engine, *infrajwt.Manager, *memoryVideoRepo) {
 	t.Helper()
 
 	gin.SetMode(gin.TestMode)
@@ -365,12 +348,7 @@ func newVideoRouterWithPublisher(t *testing.T, publisher applicationvideo.Publis
 	}
 
 	repo := newMemoryVideoRepo()
-	options := []applicationvideo.Option{}
-	if publisher != nil {
-		options = append(options, applicationvideo.WithPublishedEventPublisher(publisher))
-	}
-	service := applicationvideo.New(repo, options...)
-	handler := interfaceshttpvideo.New(service)
+	handler := interfaceshttpvideo.New(applicationvideo.New(repo))
 	authMiddleware := interfaceshttpmiddleware.NewJWTAuth(jwtManager)
 
 	api := router.Group("/api")

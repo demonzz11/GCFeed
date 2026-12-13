@@ -19,3 +19,14 @@ func NewRedisClient(cfg infraconfig.RedisConfig) *redis.Client {
 		PoolTimeout:  200 * time.Millisecond,
 	})
 }
+
+// NewFeedRedisClient is only for optional GetFeed caches. A failed command
+// already has a MySQL fallback. go-redis uses -1 (not 0) to disable retries.
+func NewFeedRedisClient(cfg infraconfig.RedisConfig) *redis.Client {
+	const budget = 20 * time.Millisecond
+	return redis.NewClient(&redis.Options{
+		Addr: cfg.Addr, Password: cfg.Password, DB: cfg.DB,
+		DialTimeout: budget, ReadTimeout: budget, WriteTimeout: budget, PoolTimeout: budget,
+		DialerRetries: 1, MaxRetries: -1, ContextTimeoutEnabled: true,
+	})
+}

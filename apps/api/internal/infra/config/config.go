@@ -1,6 +1,7 @@
 package infraconfig
 
 import (
+	domainsearch "GCFeed/internal/domain/search"
 	"errors"
 	"os"
 	"strings"
@@ -23,11 +24,17 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, ErrReadConfigFailed
 	}
-	cfg := &Config{}
+	cfg := &Config{Assistant: DefaultAssistant(), Hybrid: domainsearch.DefaultHybrid(), Outbox: DefaultOutbox(), Semantic: DefaultSemantic()}
 	if err := yaml.Unmarshal(content, cfg); err != nil {
 		return nil, ErrUnmarshalConfigFailed
 	}
 
 	// 这里不做复杂默认值填充，让配置问题尽早在启动阶段暴露。
+	if err := cfg.Semantic.Validate(); err != nil {
+		return nil, err
+	}
+	if err := cfg.Hybrid.Validate(); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }

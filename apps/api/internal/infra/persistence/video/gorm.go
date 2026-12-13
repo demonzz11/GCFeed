@@ -2,6 +2,8 @@ package infravideo
 
 import (
 	domainvideo "GCFeed/internal/domain/video"
+	infraoutbox "GCFeed/internal/infra/persistence/outbox"
+	infrasemantic "GCFeed/internal/infra/persistence/semantic"
 	"context"
 	"errors"
 	"time"
@@ -48,7 +50,7 @@ func EnsureStats(db *gorm.DB) error {
 	`).Error
 }
 
-// Save 在同一事务内写入视频记录和初始统计记录。
+// Save 在同一事务内写入视频、初始统计及发布事件。
 func (r *Repository) Save(ctx context.Context, video *domainvideo.Video) error {
 	var model VideoModel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -70,6 +72,11 @@ func (r *Repository) Save(ctx context.Context, video *domainvideo.Video) error {
 			return err
 		}
 
+		// Use the stored DATETIME precision for the publish event and later backfills.
+		if err := tx.Select("published_at").First(&model, model.ID).Error; err != nil {
+			return err
+		}
+
 		// video_stat 独立存储计数，便于互动接口只更新统计表。
 		stat := VideoStatModel{
 			VideoID:       model.ID,
@@ -80,7 +87,9 @@ func (r *Repository) Save(ctx context.Context, video *domainvideo.Video) error {
 		if err := tx.Create(&stat).Error; err != nil {
 			return err
 		}
-		return nil
+		snapshot := *video
+		snapshot.ID, snapshot.PublishedAt = model.ID, model.PublishedAt
+		return infraoutbox.Enqueue(tx, domainvideo.NewPublishedEvent(&snapshot))
 	})
 	if err != nil {
 		return err
@@ -88,6 +97,7 @@ func (r *Repository) Save(ctx context.Context, video *domainvideo.Video) error {
 
 	// 写回数据库生成的 ID 和时间字段，保证返回响应包含完整信息。
 	video.ID = model.ID
+	video.PublishedAt = model.PublishedAt
 	video.CreatedAt = model.CreatedAt
 	video.UpdatedAt = model.UpdatedAt
 	return nil
@@ -182,17 +192,21 @@ func (r *Repository) ListByAuthor(ctx context.Context, authorID int64, limit, of
 
 // UpdateStatus 只更新状态字段，用于软删除。
 func (r *Repository) UpdateStatus(ctx context.Context, video *domainvideo.Video) error {
-	result := r.db.WithContext(ctx).
-		Model(&VideoModel{}).
-		Where("id = ?", video.ID).
-		Update("status", video.Status)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return domainvideo.ErrVideoNotFound
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&VideoModel{}).
+			Where("id = ?", video.ID).
+			Update("status", video.Status)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return domainvideo.ErrVideoNotFound
+		}
+		if video.Status != domainvideo.StatusPublished {
+			return infrasemantic.Tombstone(tx, video.ID)
+		}
+		return nil
+	})
 }
 
 // restoreVideo 把联表查询结果转换成领域视频对象。

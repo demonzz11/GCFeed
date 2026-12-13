@@ -1,0 +1,28 @@
+2026-12-13 GCFeed 3.4 · local acceptance
+go version go1.27.5-X:nodwarf5 linux/amd64
+v26.15.0
+Mozilla Firefox 162.0
+bash scripts/test-outbox.sh · isolated MySQL, Redis, RabbitMQ · exit 0 (go test, go test -race, go vet)
+ok  	GCFeed/internal/application/assistant	0.152s
+ok  	GCFeed/internal/infra/deepseek	0.003s
+ok  	GCFeed/test	76.211s
+ok  	GCFeed/internal/application/assistant	1.161s
+ok  	GCFeed/internal/infra/deepseek	1.009s
+ok  	GCFeed/test	81.579s
+bash scripts/test-search.sh · exit 0
+✓ built in 1.27s
+--- PASS: TestParse (0.00s)
+--- PASS: TestSearchBaseline (3.78s)
+--- PASS: TestSearchSnapshot (3.87s)
+--- PASS: TestSearchTerms (3.42s)
+--- PASS: TestSearchMigration (4.75s)
+--- PASS: TestSearchInternalBoundary (3.38s)
+    search_web_test.go:38: decoded [ '/uploads/13.webm', 960, 5 ]
+        PASS URL, Enter, rapid switch, playback, history, author, narrow viewport, load more, empty, invalid, 404
+--- PASS: TestSearchBrowser (7.89s)
+bash scripts/test-assistant.sh · exit 0 · local SSE upstream fixture
+✓ built in 1.22s
+--- PASS: TestAssistantAPI (4.38s)
+    assistant_integration_test.go:328: PASS chat, cards, playback, follow-up, Markdown, regeneration, persistence, stop, history, clear, video QA, mobile, rate limit
+--- PASS: TestAssistantBrowser (8.14s)
+TestAssistantLive · NOT RUN · DEEPSEEK_API_KEY unavailable

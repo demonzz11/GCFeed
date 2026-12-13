@@ -17,7 +17,6 @@ type FanoutRepository interface {
 	CountFollowers(ctx context.Context, authorID int64) (int, error)
 	ListFollowerIDs(ctx context.Context, authorID int64, cursor int64, limit int) ([]int64, error)
 	BatchGetFeedCards(ctx context.Context, videoIDs []int64) (map[int64]*domainfeed.FeedCard, error)
-	BatchGetFeedStats(ctx context.Context, videoIDs []int64) (map[int64]*domainfeed.FeedStat, error)
 }
 
 type FollowingIndexCache interface {
@@ -31,7 +30,6 @@ type FeedPreheater interface {
 
 type FeedCacheWriter interface {
 	SetCards(ctx context.Context, cards map[int64]*domainfeed.FeedCard, ttl time.Duration) error
-	SetStats(ctx context.Context, stats map[int64]*domainfeed.FeedStat, ttl time.Duration) error
 }
 
 type FanoutWorker struct {
@@ -86,13 +84,8 @@ func (p *FeedPreheaterAdapter) PreheatFeedVideo(ctx context.Context, videoID int
 			return err
 		}
 	}
-	stats, err := p.source.BatchGetFeedStats(ctx, []int64{videoID})
-	if err != nil {
-		return err
-	}
-	if len(stats) > 0 {
-		return p.cache.SetStats(ctx, stats, 15*time.Second)
-	}
+	// A redelivery may race newer Redis interaction counters. Leave stats to
+	// the existing read-through path instead of overwriting them from MySQL.
 	return nil
 }
 

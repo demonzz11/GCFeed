@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 490" width="1000" height="490" font-family="sans-serif">
+<title>不同关注关系下，B 相对 C 的吞吐倍率</title>
+<rect width="100%" height="100%" fill="white" rx="12"/>
+<text x="32" y="40" font-size="23" fill="#152b44" text-anchor="start" font-weight="700">不同关注关系下，B 相对 C 的吞吐倍率</text>
+<text x="32" y="69" font-size="15" fill="#52677a" text-anchor="start" font-weight="400">300,000 条视频 · 正常索引 · 8 并发。对数横轴每格翻倍，竖线 1× 表示持平。</text>
+<text x="210.0" y="107" font-size="14" fill="#52677a" text-anchor="middle" font-weight="400">0.5×</text>
+<line x1="210.0" x2="210.0" y1="118" y2="435" stroke="#dce5eb" stroke-width="1"/>
+<text x="314.0" y="107" font-size="14" fill="#52677a" text-anchor="middle" font-weight="400">1×</text>
+<line x1="314.0" x2="314.0" y1="118" y2="435" stroke="#52677a" stroke-width="2"/>
+<text x="418.0" y="107" font-size="14" fill="#52677a" text-anchor="middle" font-weight="400">2×</text>
+<line x1="418.0" x2="418.0" y1="118" y2="435" stroke="#dce5eb" stroke-width="1"/>
+<text x="522.0" y="107" font-size="14" fill="#52677a" text-anchor="middle" font-weight="400">4×</text>
+<line x1="522.0" x2="522.0" y1="118" y2="435" stroke="#dce5eb" stroke-width="1"/>
+<text x="626.0" y="107" font-size="14" fill="#52677a" text-anchor="middle" font-weight="400">8×</text>
+<line x1="626.0" x2="626.0" y1="118" y2="435" stroke="#dce5eb" stroke-width="1"/>
+<text x="730.0" y="107" font-size="14" fill="#52677a" text-anchor="middle" font-weight="400">16×</text>
+<line x1="730.0" x2="730.0" y1="118" y2="435" stroke="#dce5eb" stroke-width="1"/>
+<text x="834.0" y="107" font-size="14" fill="#52677a" text-anchor="middle" font-weight="400">32×</text>
+<line x1="834.0" x2="834.0" y1="118" y2="435" stroke="#dce5eb" stroke-width="1"/>
+<text x="32" y="145" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">普通用户</text>
+<line x1="314.0" x2="487.5823985148639" y1="140" y2="140" stroke="#007967" stroke-width="5"/>
+<circle cx="487.5823985148639" cy="140" r="7" fill="#007967"/>
+<text x="952" y="145" font-size="16" fill="#007967" text-anchor="end" font-weight="600">3.18×</text>
+<text x="32" y="184" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">关注 800 人</text>
+<line x1="314.0" x2="211.66156874681104" y1="179" y2="179" stroke="#ae4a06" stroke-width="5"/>
+<circle cx="211.66156874681104" cy="179" r="7" fill="#ae4a06"/>
+<text x="952" y="184" font-size="16" fill="#ae4a06" text-anchor="end" font-weight="600">0.51×</text>
+<text x="32" y="223" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">12 个大 V</text>
+<line x1="314.0" x2="785.5706529697337" y1="218" y2="218" stroke="#007967" stroke-width="5"/>
+<circle cx="785.5706529697337" cy="218" r="7" fill="#007967"/>
+<text x="952" y="223" font-size="16" fill="#007967" text-anchor="end" font-weight="600">23.17×</text>
+<text x="32" y="262" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">仅关注 2 人</text>
+<line x1="314.0" x2="289.1297071577759" y1="257" y2="257" stroke="#ae4a06" stroke-width="5"/>
+<circle cx="289.1297071577759" cy="257" r="7" fill="#ae4a06"/>
+<text x="952" y="262" font-size="16" fill="#ae4a06" text-anchor="end" font-weight="600">0.85×</text>
+<text x="32" y="301" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">热点作者</text>
+<line x1="314.0" x2="787.1290517883368" y1="296" y2="296" stroke="#007967" stroke-width="5"/>
+<circle cx="787.1290517883368" cy="296" r="7" fill="#007967"/>
+<text x="952" y="301" font-size="16" fill="#007967" text-anchor="end" font-weight="600">23.41×</text>
+<text x="32" y="340" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">深分页</text>
+<line x1="314.0" x2="225.9770028615288" y1="335" y2="335" stroke="#ae4a06" stroke-width="5"/>
+<circle cx="225.9770028615288" cy="335" r="7" fill="#ae4a06"/>
+<text x="952" y="340" font-size="16" fill="#ae4a06" text-anchor="end" font-weight="600">0.56×</text>
+<text x="32" y="379" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">36 个大 V</text>
+<line x1="314.0" x2="314.87698091778543" y1="374" y2="374" stroke="#007967" stroke-width="5"/>
+<circle cx="314.87698091778543" cy="374" r="7" fill="#007967"/>
+<text x="952" y="379" font-size="16" fill="#007967" text-anchor="end" font-weight="600">1.01×</text>
+<text x="32" y="418" font-size="16" fill="#152b44" text-anchor="start" font-weight="400">过期候选</text>
+<line x1="314.0" x2="309.9331604389537" y1="413" y2="413" stroke="#ae4a06" stroke-width="5"/>
+<circle cx="309.9331604389537" cy="413" r="7" fill="#ae4a06"/>
+<text x="952" y="418" font-size="16" fill="#ae4a06" text-anchor="end" font-weight="600">0.97×</text>
+<text x="32" y="468" font-size="15" fill="#ae4a06" text-anchor="start" font-weight="600">左侧  C 吞吐更高</text>
+<text x="359" y="468" font-size="15" fill="#007967" text-anchor="start" font-weight="600">右侧  B 吞吐更高</text>
+<text x="953" y="468" font-size="14" fill="#52677a" text-anchor="end" font-weight="400">接近 1× 的小差异不作稳定收益解读</text>
+</svg>
