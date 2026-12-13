@@ -1,0 +1,589 @@
+openapi: 3.0.3
+info:
+  title: GCFeed 核心 API
+  version: '3.4'
+  description: |
+    demonzz11/GCFeed 二次开发版。覆盖账户联调、视频发布、Feed、搜索与 AI 助手。
+    其他业务路由见 docs/product.md。上游模型密钥仅由 API 服务读取。
+    请在测试库操作，发布会写入数据，启用真实模型后搜索或对话可能计费。
+externalDocs:
+  url: https://github.com/demonzz11/GCFeed/blob/main/docs/api.md
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本地开发
+security:
+  - bearerAuth: []
+paths:
+  /api/users:
+    post:
+      tags: [账户]
+      operationId: register
+      summary: 注册账户
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Credentials'
+                - type: object
+                  required: [nickname]
+                  properties:
+                    nickname: {type: string, minLength: 1}
+      responses:
+        '201': {$ref: '#/components/responses/Profile'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/sessions:
+    post:
+      tags: [账户]
+      operationId: login
+      summary: 登录获取 JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Credentials'}
+      responses:
+        '200':
+          description: 将 access_token 填入 Bearer 认证
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in_seconds]
+                properties:
+                  access_token: {type: string}
+                  token_type: {type: string}
+                  expires_in_seconds: {type: integer, format: int64}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/sessions/current:
+    delete:
+      tags: [账户]
+      operationId: logout
+      summary: 退出并由客户端清除 JWT
+      responses:
+        '204': {description: 已退出}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/users/me:
+    get:
+      tags: [账户]
+      operationId: getMe
+      summary: 查看当前账户
+      responses:
+        '200': {$ref: '#/components/responses/Profile'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+  /api/uploads:
+    post:
+      tags: [视频]
+      operationId: upload
+      summary: 上传单个文件
+      description: 视频以 kind=video 上传，封面使用 cover。上传成功后用 url 发布视频。重复上传会生成新文件。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                kind: {type: string, enum: [video, cover, avatar, file], default: file}
+                file: {type: string, format: binary}
+      responses:
+        '201':
+          description: 已保存文件
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, kind, filename, size]
+                properties:
+                  url: {type: string}
+                  kind: {type: string}
+                  filename: {type: string}
+                  size: {type: integer, format: int64}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/videos:
+    post:
+      tags: [视频]
+      operationId: publishVideo
+      summary: 创建视频并在同一事务记录两条 Outbox 投递
+      description: 成功表示 MySQL 已提交，Fanout 和 Embedding 异步执行。
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: 同作者重试同一发布使用原键，最长 128 字节。新发布必须更换键。
+          schema: {type: string, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Publish'}
+      responses:
+        '201':
+          description: 首次发布
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Video'}
+        '200':
+          description: 同一作者的幂等键命中，返回已有视频
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Video'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/videos/{videoId}:
+    parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    get:
+      tags: [视频]
+      operationId: getVideo
+      summary: 读取上线视频详情
+      security: []
+      responses:
+        '200':
+          description: 公开视频
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Video'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '404': {$ref: '#/components/responses/Missing'}
+    delete:
+      tags: [视频]
+      operationId: deleteVideo
+      summary: 作者软删除视频
+      responses:
+        '204': {description: 已删除}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {description: 不是视频作者}
+        '404': {$ref: '#/components/responses/Missing'}
+  /api/users/me/following/{targetUserId}:
+    parameters:
+      - name: targetUserId
+        in: path
+        description: 其他用户的 ID，不能关注自己
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      - name: Idempotency-Key
+        in: header
+        schema: {type: string}
+    put:
+      tags: [Feed]
+      operationId: follow
+      summary: 关注作者
+      responses:
+        '200': {$ref: '#/components/responses/FollowState'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+    delete:
+      tags: [Feed]
+      operationId: unfollow
+      summary: 取消关注
+      responses:
+        '200': {$ref: '#/components/responses/FollowState'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+  /api/feed-items:
+    get:
+      tags: [Feed]
+      operationId: getFeed
+      summary: 按场景获取 Feed
+      description: following 和 recommend 必须登录。关注流按发布时间、视频 ID 双降序，续页排除上页末项。
+      security: [{}, {bearerAuth: []}]
+      parameters:
+        - name: scene
+          in: query
+          schema: {$ref: '#/components/schemas/Scene'}
+        - name: limit
+          in: query
+          schema: {$ref: '#/components/schemas/FeedLimit'}
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200': {$ref: '#/components/responses/Feed'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/feed-queries:
+    post:
+      tags: [Feed]
+      operationId: queryFeed
+      summary: 使用 JSON 查询 Feed
+      description: 与 GET 相同的分页和认证规则。推荐场景可传 context.request_id。
+      security: [{}, {bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scene: {$ref: '#/components/schemas/Scene'}
+                limit: {$ref: '#/components/schemas/FeedLimit'}
+                cursor: {type: string}
+                context: {type: object, additionalProperties: {type: string}}
+            example: {scene: following, limit: 10}
+      responses:
+        '200': {$ref: '#/components/responses/Feed'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/search/videos:
+    get:
+      tags: [搜索]
+      operationId: searchVideos
+      summary: 关键词、语义或混合检索
+      description: |
+        访客翻页需保留 gcfeed_search Cookie。登录用户保持同一身份。
+        透传原始 q、mode 和签名游标。以 actual_mode 判断降级，mock 和 hybrid_mock 使用测试向量。
+      security: [{}, {bearerAuth: []}]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: 关键词模式最多 8 词。对加号和井号做 URL 编码。
+          schema: {type: string, minLength: 2, maxLength: 64}
+          example: Redis
+        - name: mode
+          in: query
+          schema: {$ref: '#/components/schemas/Mode'}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+        - $ref: '#/components/parameters/Cursor'
+        - name: gcfeed_search
+          in: cookie
+          description: 访客首屏由服务端设置，后续页由客户端自动带回
+          schema: {type: string}
+      responses:
+        '200':
+          description: 可见视频与实际检索模式。首屏快照保存失败时仍可返回结果。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchPage'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '410': {description: 快照失效，请从首屏重新搜索}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/assistant/threads:
+    get:
+      tags: [AI 助手]
+      operationId: listThreads
+      summary: 列出本人会话摘要及助手配置可用性
+      responses:
+        '200':
+          description: 即使生成关闭也可读取历史
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, threads]
+                properties:
+                  available: {type: boolean}
+                  threads: {type: array, items: {$ref: '#/components/schemas/ThreadSummary'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/assistant/threads/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      tags: [AI 助手]
+      operationId: getThread
+      summary: 读取本人会话与当前可见历史
+      responses:
+        '200':
+          description: 最新会话
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Thread'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [AI 助手]
+      operationId: deleteThread
+      summary: 清空本人的指定会话
+      responses:
+        '204': {description: 已清空}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/assistant/chat:
+    post:
+      tags: [AI 助手]
+      operationId: chat
+      summary: SSE 生成、追问或重新生成
+      description: |
+        生成可能计费。请求体上限 8192 字节。首轮可绑定 video_id，后续沿用保存的绑定。
+        追问和重新生成需传最新 thread_id 和 revision。取消 HTTP 请求即可停止。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                question: {type: string, maxLength: 1200, description: 除重新生成外必填，去除首尾空白后不能为空}
+                video_id: {$ref: '#/components/schemas/Id'}
+                thread_id: {type: string, maxLength: 32}
+                revision: {type: integer, minimum: 0}
+                regenerate: {type: boolean, default: false}
+              anyOf:
+                - required: [question]
+                - required: [thread_id, revision, regenerate]
+                  properties:
+                    regenerate: {type: boolean, enum: [true]}
+            example: {question: 帮我找讲 Redis 的视频}
+      responses:
+        '200':
+          description: |
+            每个 SSE 事件的 data 是 JSON。status、delta、reset 和 error 为字符串。
+            done 为完整 Thread 对象。error 表示流内失败，仅收到 HTTP 200 不代表生成成功。
+          content:
+            text/event-stream:
+              schema: {type: string}
+              example: |
+                event: status
+                data: "正在思考"
+
+                event: error
+                data: "生成超时，请重试"
+
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {description: 用户限流、并发上限或预算不足}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {description: 开流前超时}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: 首次省略，has_more 为真时传同一查询的 next_cursor
+      schema: {type: string}
+  responses:
+    Profile:
+      description: 账户资料
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              id: {$ref: '#/components/schemas/Id'}
+              account: {type: string}
+              nickname: {type: string}
+              avatar_url: {type: string}
+              bio: {type: string}
+              status: {type: integer}
+              role: {type: string}
+              following_count: {type: integer}
+              follower_count: {type: integer}
+              work_count: {type: integer}
+    FollowState:
+      description: 关注状态和计数
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              user_id: {$ref: '#/components/schemas/Id'}
+              target_user_id: {$ref: '#/components/schemas/Id'}
+              status: {type: integer}
+              following: {type: boolean}
+              following_count: {type: integer}
+              follower_count: {type: integer}
+    Feed:
+      description: Feed 分页，使用 has_more 判断是否继续
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Page'
+              - type: object
+                required: [scene, items]
+                properties:
+                  scene: {$ref: '#/components/schemas/Scene'}
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/VideoCard'
+                        - type: object
+                          required: [liked, favorited]
+                          properties:
+                            liked: {type: boolean}
+                            favorited: {type: boolean}
+    Invalid:
+      description: 请求参数、请求体或游标无效
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: 需要有效身份或凭据错误
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Missing:
+      description: 资源不存在或不可见
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: 账号已存在或会话版本已变化
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Internal:
+      description: 服务端处理失败
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: 依赖或功能暂不可用
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+        message: {type: string}
+    Id:
+      type: integer
+      format: int64
+      minimum: 1
+    Credentials:
+      type: object
+      required: [account, password]
+      properties:
+        account: {type: string, minLength: 1}
+        password: {type: string, minLength: 1, format: password, writeOnly: true}
+    Publish:
+      type: object
+      required: [title, media_url, cover_url]
+      properties:
+        title: {type: string, minLength: 1, description: 去除首尾空白后最多 128 个 UTF-8 字节}
+        description: {type: string, description: 去除首尾空白后最多 512 个 UTF-8 字节}
+        media_url: {type: string, minLength: 1}
+        cover_url: {type: string, minLength: 1}
+    VideoFields:
+      allOf:
+        - $ref: '#/components/schemas/Publish'
+        - type: object
+          required: [author_id, description, like_count, comment_count, favorite_count]
+          properties:
+            author_id: {$ref: '#/components/schemas/Id'}
+            published_at: {type: string, format: date-time}
+            like_count: {type: integer}
+            comment_count: {type: integer}
+            favorite_count: {type: integer}
+    Video:
+      allOf:
+        - $ref: '#/components/schemas/VideoFields'
+        - type: object
+          required: [id, status, created_at, updated_at]
+          properties:
+            id: {$ref: '#/components/schemas/Id'}
+            status: {type: integer, description: 上线状态为 2}
+            created_at: {type: string, format: date-time}
+            updated_at: {type: string, format: date-time}
+    VideoCard:
+      allOf:
+        - $ref: '#/components/schemas/VideoFields'
+        - type: object
+          required: [video_id, author_nickname, author_avatar_url, published_at]
+          properties:
+            video_id: {$ref: '#/components/schemas/Id'}
+            author_nickname: {type: string}
+            author_avatar_url: {type: string}
+    Scene:
+      type: string
+      enum: [timeline, hot, following, recommend]
+      default: timeline
+    FeedLimit:
+      type: integer
+      minimum: 1
+      default: 10
+      description: 大于 100 时按 100 处理
+    Page:
+      type: object
+      required: [has_more, next_cursor]
+      properties:
+        has_more: {type: boolean}
+        next_cursor: {type: string}
+    Mode:
+      type: string
+      enum: [keyword, semantic, hybrid]
+      default: keyword
+    SearchPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [items, requested_mode, actual_mode, model_version, index_version, fallback_reason, truncated, paging_unavailable]
+          properties:
+            items: {type: array, items: {$ref: '#/components/schemas/VideoCard'}}
+            requested_mode: {$ref: '#/components/schemas/Mode'}
+            actual_mode: {type: string, enum: [keyword, semantic, hybrid, mock, hybrid_mock]}
+            model_version: {type: string}
+            index_version: {type: string}
+            fallback_reason: {type: string}
+            truncated: {type: boolean, description: 候选集被截断}
+            paging_unavailable: {type: boolean, description: 还有结果但无法签发续页游标}
+    ThreadSummary:
+      type: object
+      required: [id, title, revision, updated_at]
+      properties:
+        id: {type: string, description: 追问时作为 thread_id}
+        title: {type: string}
+        video_id: {$ref: '#/components/schemas/Id'}
+        revision: {type: integer}
+        updated_at: {type: string, format: date-time}
+    Thread:
+      allOf:
+        - $ref: '#/components/schemas/ThreadSummary'
+        - type: object
+          properties:
+            turns: {type: array, items: {$ref: '#/components/schemas/Turn'}}
+    Turn:
+      type: object
+      required: [question, answer, tokens]
+      properties:
+        question: {type: string}
+        answer: {type: string}
+        tokens: {type: integer, description: 已知用量}
+        source_ids: {type: array, items: {$ref: '#/components/schemas/Id'}}
+        cards:
+          type: array
+          items:
+            type: object
+            required: [video_id, title, author, cover_url]
+            properties:
+              video_id: {$ref: '#/components/schemas/Id'}
+              title: {type: string}
+              author: {type: string}
+              cover_url: {type: string}

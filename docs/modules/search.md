@@ -4,6 +4,8 @@
 
 ## HTTP 契约
 
+[可运行的分页示例与降级处理](../api.md#search) · [OpenAPI](../openapi.yaml)。`mode` 支持 `keyword`、`semantic` 和 `hybrid`，默认 `keyword`。翻页保持原始请求模式，展示使用 `actual_mode`。
+
 `GET /api/search/videos?q=redis&limit=20`，下一页附带 `cursor`，沿用同一查询和身份。示例使用 URL 编码，尤其注意 C++ 和 C#。
 
 ```bash

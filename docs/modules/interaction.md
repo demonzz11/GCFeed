@@ -32,7 +32,7 @@ apps/api/internal/interfaces/http/interaction/
 | DELETE | `/api/videos/{videoId}/favorite` | 取消收藏 | Bearer JWT | 支持 |
 | POST | `/api/videos/{videoId}/comments` | 发表评论 | Bearer JWT | 支持 |
 | GET | `/api/videos/{videoId}/comments` | 获取评论列表 | 可匿名 | - |
-| DELETE | `/api/comments/{commentId}` | 删除评论 | Bearer JWT | 支持 |
+| DELETE | `/api/comments/{commentId}` | 删除评论 | Bearer JWT | 无 |
 
 ### 3.1 点赞
 
@@ -224,12 +224,7 @@ apps/api/internal/interfaces/http/interaction/
 
 #### DELETE `/api/comments/{commentId}`
 
-请求头：
-
-| 参数 | 必填 | 说明 |
-| --- | --- | --- |
-| `Authorization` | 是 | `Bearer <access_token>` |
-| `Idempotency-Key` | 否 | 客户端幂等键，最长 128 |
+请求需携带 `Authorization: Bearer <access_token>`。删除评论不读取 `Idempotency-Key`。
 
 响应：
 
@@ -377,7 +372,7 @@ apps/api/internal/interfaces/http/interaction/
 
 ## 7. 幂等设计
 
-写接口读取请求头 `Idempotency-Key`。同一用户、同一接口、同一幂等键命中时返回首次执行结果。
+点赞、收藏、取消点赞、取消收藏和发表评论读取请求头 `Idempotency-Key`。同一用户、同一接口、同一幂等键命中时返回首次执行结果。
 
 当前实现建议：
 

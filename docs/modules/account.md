@@ -8,11 +8,11 @@
 
 | 方法 | 接口路径 | 作用 | 鉴权 | 幂等键 |
 | --- | --- | --- | --- | --- |
-| POST | `/api/users` | 用户注册 | 无 | 支持 |
+| POST | `/api/users` | 用户注册 | 无 | 无 |
 | POST | `/api/sessions` | 密码登录并获取 Token | 无 | 无 |
 | DELETE | `/api/sessions/current` | 用户登出 | Bearer JWT | 无 |
 | GET | `/api/users/me` | 获取当前用户资料 | Bearer JWT | 无 |
-| PATCH | `/api/users/me` | 更新头像、昵称、简介 | Bearer JWT | 支持 |
+| PATCH | `/api/users/me` | 更新头像、昵称、简介 | Bearer JWT | 无 |
 | GET | `/api/users/{userId}` | 获取公开用户资料 | 可匿名 | 无 |
 
 ## 3. 数据表设计

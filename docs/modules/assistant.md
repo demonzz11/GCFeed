@@ -6,6 +6,17 @@
 
 截图来自 Firefox 实际页面，使用隔离数据库的教学视频和本地协议模拟回答。它们只展示界面及工具链路，不代表 DeepSeek 的实际回答质量。
 
+## HTTP 接口
+
+[请求字段、SSE 事件和断流处理](../api.md#assistant) · [OpenAPI](../openapi.yaml)。所有请求需要当前用户的 Bearer JWT。
+
+| 方法 | 路径 | 成功结果 |
+| --- | --- | --- |
+| POST | `/api/assistant/chat` | SSE，收到 `done` 后使用完整会话和新版 `revision` |
+| GET | `/api/assistant/threads` | 本人会话摘要与 `available` |
+| GET | `/api/assistant/threads/{id}` | 本人会话及当前可见的历史 |
+| DELETE | `/api/assistant/threads/{id}` | 删除本人的单个会话，返回 204 |
+
 ## 启动
 
 在现有 GCFeed 环境中使用 MySQL、Redis 和原有登录服务。API 启动时沿用 AutoMigrate 新建 ai_conversation。部署前配置独立的强 JWT 密钥，确认数据库迁移权限。密钥只注入 API 进程，不能写入前端环境、配置文件、日志或 Git。

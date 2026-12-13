@@ -8,9 +8,9 @@
 
 | 方法 | 接口路径 | 作用 | 鉴权 | 幂等键 |
 | --- | --- | --- | --- | --- |
-| POST | `/internal/recommendation-candidates` | 一次完成召回、排序、打散 | 服务鉴权 | 支持 |
-| POST | `/internal/exposure-decisions` | 判断候选是否近期曝光 | 服务鉴权 | 支持 |
-| POST | `/internal/exposures` | 写入曝光记录 | 服务鉴权 | 支持 |
+| POST | `/internal/recommendation-candidates` | 一次完成召回、排序、打散 | `X-Internal-Token` | 无 |
+| POST | `/internal/exposure-decisions` | 判断候选是否近期曝光 | `X-Internal-Token` | 无 |
+| POST | `/internal/exposures` | 写入曝光记录 | `X-Internal-Token` | 无 |
 
 ## 3. 数据表设计
 
@@ -47,7 +47,7 @@
 | 曝光去重按用户生效 | 同一用户近期曝光过的视频降低或移除优先级 |
 | 打散避免同作者集中 | 同一作者的视频在单页中保持间隔 |
 | 请求携带 scene | 不同 Feed 场景可使用不同策略 |
-| 内部接口支持幂等 | 重复曝光写入不会产生重复事实 |
+| 曝光聚合 | 同用户同视频写入同一曝光记录，重复上报可能增加曝光次数 |
 
 ## 5. 测试建议
 

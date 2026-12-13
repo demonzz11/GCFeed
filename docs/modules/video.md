@@ -10,10 +10,16 @@
 | --- | --- | --- | --- | --- |
 | POST | `/api/videos` | 创建并发布视频 | Bearer JWT | 支持 |
 | GET | `/api/videos/{videoId}` | 查询视频详情 | 可匿名 | 无 |
-| DELETE | `/api/videos/{videoId}` | 删除视频 | Bearer JWT | 支持 |
+| DELETE | `/api/videos/{videoId}` | 删除视频 | Bearer JWT | 无 |
 | GET | `/api/users/{userId}/videos` | 查询用户公开视频列表 | 可匿名 | 无 |
 | GET | `/api/users/me/videos` | 查询我的作品列表 | Bearer JWT | 无 |
-| POST | `/api/uploads` | 上传媒体文件 | Bearer JWT | 支持 |
+| POST | `/api/uploads` | 上传媒体文件 | Bearer JWT | 无 |
+
+### 2.1 发布成功与重试
+
+[上传、发布和读取示例](../api.md#publish)。上传成功只返回文件地址，客户端还需调用 `POST /api/videos`。每次新发布使用新 `Idempotency-Key`，超时重试复用原键。服务端先按作者和键查询，再由数据库唯一索引处理并发冲突。首次创建返回 `201`，重复命中返回 `200` 与原记录，不比较两次请求体。
+
+创建事务写入 `video`，读回实际落库的 `published_at`，再写入 `video_stat` 和两条 `video_event_outbox` 记录。任一写入失败则回滚。Fanout 和 Embedding 共享 EventID，各有自己的投递状态。Relay 在提交后向 RabbitMQ 发送，`SENT` 仅代表该目标已确认接收。租约恢复时可能重投，`DEAD` 需人工处理。见[状态机与重放流程](../architecture.md#32-视频发布与可靠投递)。
 
 ## 3. 数据表设计
 
@@ -25,6 +31,7 @@
 | --- | --- | --- | --- |
 | `id` | BIGINT | PK | 视频 ID |
 | `author_id` | BIGINT | NOT NULL | 作者 ID |
+| `idempotency_key` | VARCHAR(128) | NULLABLE | 作者维度的发布幂等键 |
 | `title` | VARCHAR(128) | NOT NULL | 标题 |
 | `description` | VARCHAR(512) | NULLABLE | 视频简介 |
 | `media_url` | VARCHAR(512) | NOT NULL | 视频地址 |
@@ -38,8 +45,9 @@
 
 | 索引 | 字段 | 说明 |
 | --- | --- | --- |
+| `uk_author_idempotency` | `author_id, idempotency_key` | 作者与发布键唯一 |
 | `idx_author_status` | `author_id, status, created_at` | 作者作品列表 |
-| `idx_status_published` | `status, published_at, id` | Timeline Feed |
+| `idx_status_published` | `status, published_at` | Timeline Feed，查询用主键 id 打破平局 |
 
 ### 3.2 `video_stat`
 
@@ -62,7 +70,7 @@
 | 创建统计行 | 发布视频时同步创建 `video_stat` |
 | 作者可删除 | 作者删除视频时更新为删除状态 |
 | 公开视频可读 | 匿名用户可查看上线视频 |
-| 作品列表过滤状态 | 公开列表只返回上线视频，我的作品可返回作者自己的有效视频 |
+| 作品列表过滤状态 | 公开列表只返回上线视频，我的作品复用同一列表查询 |
 | Feed 只读取上线视频 | Feed 查询只使用 `status=2` 视频 |
 | 上传格式校验 | 视频限制扩展名、MIME、大小、时长、分辨率和编码 |
 | MP4 首帧优化 | MP4/MOV 上传后执行 faststart，让播放元数据前置 |

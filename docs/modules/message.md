@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | GET | `/api/messages` | 拉取消息列表 | Bearer JWT | 无 |
 | GET | `/api/message-stats/unread` | 获取未读数 | Bearer JWT | 无 |
-| PATCH | `/api/messages` | 批量标记已读 | Bearer JWT | 支持 |
+| PATCH | `/api/messages` | 批量标记已读 | Bearer JWT | 无 |
 | POST | `/internal/messages` | 消费互动、关注、系统事件并入消息 | 服务鉴权 | 支持 |
 
 ## 3. 数据表设计

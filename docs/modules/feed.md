@@ -8,6 +8,7 @@
 | 方法 | 接口路径 | 作用 | 鉴权 | 幂等键 |
 | --- | --- | --- | --- | --- |
 | GET | `/api/feed-items` | 获取按 scene 排序的视频流 | following、recommend 需登录 | - |
+| POST | `/api/feed-queries` | 使用 JSON 查询同一组场景 | following、recommend 需登录 | - |
 | POST | `/api/video-view-events` | 上报曝光和观看事件 | 登录 | - |
 
 ### 2.1 Feed Items API
@@ -42,6 +43,8 @@
       "like_count": 0,
       "comment_count": 0,
       "favorite_count": 0,
+      "liked": false,
+      "favorited": false,
       "published_at": "2026-05-03T12:00:00Z"
     }
   ],
@@ -81,6 +84,22 @@
 | --- | --- |
 | `window_end` | 当前热榜窗口结束分钟 |
 | `offset` | 下一页起始排名位置 |
+
+### 2.2 POST `/api/feed-queries`
+
+JSON 请求示例。`context` 为可选的字符串映射，推荐场景读取 `request_id`。响应结构同 GET，用户身份取自 JWT。
+
+```json
+{"scene":"recommend","limit":10,"context":{"request_id":"web-demo-1"}}
+```
+
+### 2.3 关注流的续页条件
+
+客户端只需[透传游标](../api.md#following)。当前页末项为 `(t, id)` 时，下一页从 `published_at < t OR (published_at = t AND id < 上一页末项ID)` 开始。Redis v2 时间线使用固定宽度时间与完整 ID 做字典序比较，避免浮点精度和 ID 取模冲突。
+
+- 候选满 `limit + 1` 时，以最末候选为包含端点的下界，MySQL 检查区间内仍然关注且可见的视频。有效项不足时去掉下界再查一次。
+- 索引缺失、候选不足、作者发件箱超过 32 个或 Redis 不可用时，从同一游标执行有界 MySQL 查询。缓存空结果不能单独决定结束。
+- 作者发件箱是 Redis 时间线，与[视频发布的 MySQL 事务 Outbox](video.md#21-发布成功与重试)用途不同。[故障降级报告](../benchmarks/redis-failover.md)记录了连接拒绝、高延迟与恢复时的开销。
 
 ## 3. 数据表设计
 
